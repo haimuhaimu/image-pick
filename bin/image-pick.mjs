@@ -51,7 +51,12 @@ async function main(args) {
   const reviewContext=parsed.has('--context') ? await loadReviewContext({contextPath:resolve(parsed.get('--context')),manifestPath,album,reviewsDirectory}) : null;
   const server = createAlbumServer({ album, images, reviewsDirectory, reviewContext });
   await new Promise((resolveListening, rejectListening) => {
-    server.once('error', rejectListening); server.listen(Number(portText), '127.0.0.1', resolveListening);
+    server.once('error', error => {
+      if (error.code === 'EADDRINUSE') {
+        rejectListening(new Error(`Port ${portText} is already in use (EADDRINUSE). Keep the existing page open. Replace an existing --port value with 0; otherwise add --port 0 (npm demos: append -- --port 0). Keep the same album, context and reviews paths; open the printed URL. Unsubmitted browser drafts stay at the old address; export them there before switching.`));
+      } else rejectListening(error);
+    });
+    server.listen(Number(portText), '127.0.0.1', resolveListening);
   });
   process.stdout.write(`${JSON.stringify({ url: `http://127.0.0.1:${server.address().port}/`, albumId: album.id, manifestDigest: album.manifestDigest, reviewsDirectory })}\n`);
   const stop = () => { server.close(() => { process.exitCode = 0; }); server.closeIdleConnections(); };

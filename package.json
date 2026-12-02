@@ -25,6 +25,8 @@
     "docs/contract.md",
     "docs/integrations.md",
     "docs/rereview-demo.md",
+    "docs/first-use-trial.md",
+    "docs/first-use-observer.md",
     "docs/verification.md"
   ],
   "scripts": {
