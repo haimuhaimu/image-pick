@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { readFile, readdir, stat, mkdir, symlink, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 import { fixture, submission, png } from './fixtures.mjs';
 import { loadAlbum } from '../src/manifest.mjs';
 import { saveReceipt } from '../src/review-store.mjs';
@@ -56,6 +57,49 @@ test('demo generates four original PNGs without overwriting existing files or ge
   assert.ok(new Set(album.photos.map(p => p.width / p.height)).size >= 2);
   const before = await readFile(manifest); const entries = await readdir(dir);
   await generateDemo(dir); assert.deepEqual(await readFile(manifest), before); assert.deepEqual(await readdir(dir), entries);
+});
+
+test('occupied port explains explicit recovery without replacing a session or losing receipts', async (t) => {
+  const f = await fixture(t);
+  const before = await Promise.all(['album.json', 'image-1.png'].map(name => readFile(join(f.dir, name))));
+  const { album } = await loadAlbum(f.manifest);
+  const saved = await saveReceipt(album, submission(album, 'keep-this-review'), f.reviews);
+  const existing = createServer((_request, response) => response.end('existing session'));
+  await new Promise((resolve, reject) => {
+    existing.once('error', reject); existing.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => { existing.closeAllConnections(); existing.close(); });
+  const port = String(existing.address().port);
+  const base = [cli, 'serve', f.manifest, '--reviews', f.reviews, '--port'];
+  await assert.rejects(exec(process.execPath, [...base, port]), error => {
+    assert.equal(error.code, 1); assert.equal(error.stdout, '');
+    assert.match(error.stderr, /already in use.*EADDRINUSE/);
+    assert.ok(error.stderr.includes(port));
+    assert.match(error.stderr, /--port 0/);
+    assert.match(error.stderr, /replace.*--port.*0/i);
+    assert.match(error.stderr, /drafts.*old address/);
+    assert.equal(error.stderr.includes(f.dir), false);
+    return true;
+  });
+  assert.equal(await (await fetch(`http://127.0.0.1:${port}/`)).text(), 'existing session');
+  const child = spawn(process.execPath, [...base, '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => child.kill('SIGKILL'));
+  const launch = await new Promise((resolve, reject) => {
+    let out = ''; let err = '';
+    const timeout = setTimeout(() => reject(new Error(`No recovery startup: ${err}`)), 5000);
+    child.stderr.on('data', b => { err += b; });
+    child.stdout.on('data', b => { out += b; if (out.includes('\n')) { clearTimeout(timeout); resolve(JSON.parse(out.trim())); } });
+    child.once('error', error => { clearTimeout(timeout); reject(error); });
+    child.once('exit', code => { clearTimeout(timeout); if (!out) reject(new Error(`Exited ${code}: ${err}`)); });
+  });
+  assert.notEqual(new URL(launch.url).port, port);
+  assert.equal(launch.reviewsDirectory, f.reviews);
+  const boot = await (await fetch(`${launch.url}api/album`)).json();
+  assert.equal(boot.album.manifestDigest, album.manifestDigest);
+  assert.deepEqual(boot.receipt, saved);
+  assert.deepEqual(await Promise.all(['album.json', 'image-1.png'].map(name => readFile(join(f.dir, name)))), before);
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  child.kill('SIGTERM'); assert.equal(await exited, 0);
 });
 
 test('manifest symlink aliases resolve to the same default review directory and receipt', async (t) => {

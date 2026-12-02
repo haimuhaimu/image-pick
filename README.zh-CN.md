@@ -74,6 +74,8 @@ npm run demo
 
 再次复审时，可以用可选的 `serve --context` 配置把「本轮待评」和「只读历史」分开，并在返修卡上并列展示上次的准确反馈与本轮处理说明。处理说明不代表人工验收通过，原图、旧清单和历史回执均保留。见[复审配置](./docs/integrations.md#open-a-re-review-with-history)。
 
+**请第一次使用的人试一轮：**使用[参与者任务](./docs/first-use-trial.md)和分开的[准备与观察记录](./docs/first-use-observer.md)，记录真实卡点和求助，不提前告知操作答案。这是试用方案，不代表已经完成独立用户或真实模型验收。
+
 仓库已经包含可复用的 [ImagePick Skill](./skills/image-pick/SKILL.md) 和本地 CLI。兼容的 Harness 只需要能执行本地命令、访问同一组文件，并为评审者提供浏览器。ImagePick 不绑定模型 SDK，也不依赖专有画布。
 
 ## 选片台提供什么
