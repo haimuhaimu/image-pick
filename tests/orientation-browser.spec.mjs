@@ -4,8 +4,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {loadAlbum} from '../src/manifest.mjs';
 import {createAlbumServer} from '../src/server.mjs';
-import {saveReceipt,readFeedback} from '../src/review-store.mjs';
+import {saveReceipt,readFeedback,readReceiptById} from '../src/review-store.mjs';
 import {submission} from './fixtures.mjs';
+import {generateDemo} from '../scripts/demo.mjs';
 
 for(const narrow of [false,true])test(`oriented JPEGs keep decoded proportions and original evidence (${narrow?'narrow touch':'desktop'})`,async({browser},testInfo)=>{
   const directory=await mkdtemp(join(tmpdir(),'image-pick-orientation-'));
@@ -95,4 +96,68 @@ for(const narrow of [false,true])test(`oriented JPEGs keep decoded proportions a
     if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
     await rm(directory,{recursive:true,force:true});
   }
+});
+
+test.describe('focus mode recovery',()=>{
+  let directory,context,page,server,loaded,manifestPath,reviewsDirectory;
+  test.beforeEach(async({browser})=>{
+    directory=await mkdtemp(join(tmpdir(),'image-pick-focus-'));
+    manifestPath=await generateDemo(directory);loaded=await loadAlbum(manifestPath);
+    reviewsDirectory=join(directory,'reviews');
+    server=createAlbumServer({...loaded,reviewsDirectory});
+    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+    context=await browser.newContext({viewport:{width:1024,height:768},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+    page=await context.newPage();await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await expect(page.locator('#currentImage')).toBeVisible();
+  });
+  test.afterEach(async()=>{
+    if(context)await context.close();
+    if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+    if(directory)await rm(directory,{recursive:true,force:true});
+  });
+
+  test('focus mode keeps the current and reference images visible',async({},testInfo)=>{
+    await page.locator('#compareButton').tap();
+    await expect(page.locator('#referenceImage')).toBeVisible();
+    await page.locator('#focusButton').tap();
+    await expect(page.locator('.review-panel')).toBeHidden();
+    await page.screenshot({path:testInfo.outputPath('focused-comparison.png')});
+    for(const selector of ['#currentImage','#referenceImage']) {
+      await expect.poll(()=>page.locator(selector).evaluate(img=>{
+        const rect=img.getBoundingClientRect();return rect.width*rect.height;
+      })).toBeGreaterThan(0);
+      await expect(page.locator(selector)).toBeVisible();
+    }
+  });
+
+  test('focus mode can be exited by touch after rotation without losing feedback',async({},testInfo)=>{
+    const originalBytes=await readFile(join(directory,'circle.png'));
+    await page.locator('#note').fill('Original acknowledged opinion');
+    await page.locator('[data-verdict="rework"]').tap();
+    await page.locator('#submitButton').tap();
+    await expect(page.locator('#submissionStatus')).toContainText('已提交');
+    const originalReceipt=(await readFeedback(loaded.album,reviewsDirectory)).receipt;
+    await page.locator('#note').fill('New draft waiting while the screen rotates');
+    await page.locator('#focusButton').tap();
+    await page.setViewportSize({width:768,height:1024});
+    await expect(page.locator('#album')).toHaveClass(/focus/);
+    expect(await page.locator('#note').inputValue()).toBe('New draft waiting while the screen rotates');
+    expect((await readFeedback(loaded.album,reviewsDirectory)).receipt).toEqual(originalReceipt);
+    await page.screenshot({path:testInfo.outputPath('focused-portrait-exit.png')});
+    await expect(page.locator('#focusButton')).toBeVisible();
+    await page.locator('#focusButton').tap();
+    await expect(page.locator('#album')).not.toHaveClass(/focus/);
+    await expect(page.locator('#note')).toHaveValue('New draft waiting while the screen rotates');
+    await page.locator('#note').fill('Continued review after leaving focus');
+    await page.locator('[data-verdict="selected"]').tap();
+    await page.locator('#submitButton').tap();
+    await expect(page.locator('#submissionStatus')).toContainText('已提交');
+    const latest=(await readFeedback(loaded.album,reviewsDirectory)).receipt;
+    expect(latest.submissionId).not.toBe(originalReceipt.submissionId);
+    expect(latest.photos[0].note).toBe('Continued review after leaving focus');
+    expect(latest.photos[0].localVerdict).toBe('selected');
+    expect(await readReceiptById(loaded.album,reviewsDirectory,originalReceipt.submissionId)).toEqual(originalReceipt);
+    expect(await readFile(join(directory,'circle.png'))).toEqual(originalBytes);
+    expect((await loadAlbum(manifestPath)).album.manifestDigest).toBe(loaded.album.manifestDigest);
+  });
 });

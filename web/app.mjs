@@ -221,8 +221,11 @@ async function downloadImage(event) {
 }
 
 async function recoverDraft(file) {
-  if (!file || !album || sending || externalConflict || scopeConflict()) return;
+  if (!file || !album) return;
   try {
+    // The picker can already be open when a submission or tab conflict starts.
+    // Clear its selection even when blocked so the same backup remains retryable.
+    if (sending || externalConflict || scopeConflict()) throw new Error('请先完成提交或处理草稿冲突，再选择备份。');
     if (file.size>MAX_DRAFT_IMPORT_BYTES) throw new Error('反馈文件超过 16 MiB');
     const data=parseDraftFile(await file.arrayBuffer());
     if (sending || externalConflict) throw new Error('请先完成提交或处理另一标签页的草稿');
