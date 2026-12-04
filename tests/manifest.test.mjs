@@ -11,7 +11,7 @@ test('normalizes public metadata without leaking filenames and snapshots actual 
   f.source.photos[0].referenceId = 'photo-4'; f.source.photos[0].focusBox = [0.1, 0.2, 0.8, 0.9];
   await f.writeManifest();
   const { album, images } = await loadAlbum(f.manifest);
-  assert.deepEqual(album.photos[0], { id: 'photo-1', code: 'photo-1', title: 'Photo 1', group: 'Images', baseline: 'candidate', seedId: 'photo-4', faceBox: [0.1, 0.2, 0.8, 0.9], width: 3, height: 3, mimeType: 'image/png', url: '/images/photo-1', sha256: createHash('sha256').update(png(3, 3, 30)).digest('hex') });
+  assert.deepEqual(album.photos[0], { id: 'photo-1', code: 'photo-1', title: 'Photo 1', group: 'Images', baseline: 'candidate', seedId: 'photo-4', faceBox: [0.1, 0.2, 0.8, 0.9], width: 3, height: 3, mimeType: 'image/png', url: `/images/photo-1?digest=${album.manifestDigest}`, sha256: createHash('sha256').update(png(3, 3, 30)).digest('hex') });
   assert.match(album.manifestDigest, /^[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(album).includes(f.dir), false);
   const original = Buffer.from(images.get('photo-1').bytes);

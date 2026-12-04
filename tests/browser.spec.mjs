@@ -8,6 +8,7 @@ import {promisify} from 'node:util';
 import {generateDemo} from '../scripts/demo.mjs';
 import {loadAlbum} from '../src/manifest.mjs';
 import {createAlbumServer} from '../src/server.mjs';
+import {png} from './fixtures.mjs';
 
 let directory,manifestPath,server,base,loaded,manifest;
 async function start(port=0) {
@@ -52,6 +53,80 @@ test.beforeEach(async()=>{
 test.afterEach(async()=>{
   await stop();
   if (directory) await rm(directory,{recursive:true,force:true});
+});
+
+test('old-page downloads refuse a replacement snapshot without losing the draft or receipt',async({page,request},testInfo)=>{
+  await ready(page);
+  const oldAlbum=loaded.album,photo=oldAlbum.photos[0];
+  const imageFile=join(directory,manifest.photos[0].file);
+  const oldBytes=await readFile(imageFile);
+  await page.locator('[data-verdict="rework"]').click();
+  await page.locator('#note').fill('Original submitted feedback');
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#submissionStatus')).toContainText('已提交');
+  const oldReceipt=await receipt(request);
+  await page.locator('#note').fill('Keep this unsent draft with the original version');
+  const before=await exported(page);
+  const port=server.address().port;
+  await stop();
+  await writeFile(imageFile,png(9,9));
+  await start(port);
+  expect(loaded.album.manifestDigest).not.toBe(oldAlbum.manifestDigest);
+  const downloads=[];
+  page.on('download',download=>downloads.push(download));
+  await page.locator('#downloadImage').click();
+  await expect(page.locator('#downloadStatus')).toContainText('未保存');
+  await expect(page.locator('#downloadStatus')).toContainText('版本');
+  expect(downloads).toHaveLength(0);
+  await expect(page.locator('#note')).toHaveValue(before.photos[0].note);
+  const after=await exported(page);
+  expect(after.photos).toEqual(before.photos);
+  expect(after.manifestDigest).toBe(oldAlbum.manifestDigest);
+  expect(await receipt(request)).toBeNull();
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('#downloadImage').scrollIntoViewIfNeeded();
+  await page.screenshot({path:testInfo.outputPath('stale-download-mobile.png')});
+
+  await page.goto(base);
+  await expect.poll(()=>page.locator('#currentImage').evaluate(image=>image.naturalWidth)).toBe(9);
+  const downloadPromise=page.waitForEvent('download');
+  await page.locator('#downloadImage').click();
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toBe(`${photo.id}.png`);
+  expect(await readFile(await download.path())).toEqual(png(9,9));
+  await expect(page.locator('#downloadStatus')).toContainText('已交给浏览器保存');
+
+  await stop();
+  await writeFile(imageFile,oldBytes);
+  await start(port);
+  await ready(page);
+  await expect(page.locator('#note')).toHaveValue(before.photos[0].note);
+  expect(await receipt(request)).toEqual(oldReceipt);
+});
+
+test('a delayed download stays bound to the clicked photo while the reviewer moves on',async({page},testInfo)=>{
+  await ready(page);
+  const first=loaded.album.photos[0],second=loaded.album.photos[1];
+  const expected=Buffer.from(loaded.images.get(first.id).bytes);
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await page.route(`${base}${first.url}`,async route=>{await gate;await route.continue();});
+  try {
+    const downloadPromise=page.waitForEvent('download');
+    await page.locator('#downloadImage').click();
+    await expect(page.locator('#downloadStatus')).toContainText(`正在读取 ${first.code}`);
+    await page.locator('#nextButton').click();
+    await expect(page.locator('#photoCode')).toHaveText(second.id);
+    await page.locator('#note').fill('Keep this second-photo draft');
+    release();
+    const download=await downloadPromise;
+    expect(download.suggestedFilename()).toBe(`${first.id}.png`);
+    expect(await readFile(await download.path())).toEqual(expected);
+    await expect(page.locator('#downloadStatus')).toContainText(`${first.code} 的本版原图已交给浏览器保存`);
+    await expect(page.locator('#note')).toHaveValue('Keep this second-photo draft');
+    await page.locator('#downloadStatus').scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath('pinned-download-desktop.png')});
+  } finally {release();}
 });
 
 test('explicit submission unlocks a pinned AI handoff; edits and imported data remain drafts',async({page,request},testInfo)=>{
