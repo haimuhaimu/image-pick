@@ -197,6 +197,59 @@ test('import changing the filtered current image resets the next image to full v
   await expect(page.locator('#zoomValue')).toHaveText('1×');
 });
 
+test('the same backup file remains retryable after a conflict blocks its first selection',async({page,context,request},testInfo)=>{
+  await ready(page);
+  await page.locator('#note').fill('Original submitted opinion');
+  await page.locator('[data-verdict="selected"]').click();
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#submissionStatus')).toContainText('已提交');
+  const saved=await receipt(request);
+  await page.locator('#note').fill('This page has a newer opinion to preserve');
+  const local=await exported(page),backup=structuredClone(local);
+  backup.photos[0].note='A backup must not overwrite this page';
+  backup.photos[1].note='Recover this untouched row after resolving the conflict';
+  backup.photos[1].noteUpdatedAt='2026-12-04T01:00:00.000Z';
+  const backupPath=join(directory,'same-backup.json');
+  await writeFile(backupPath,JSON.stringify(backup));
+  const other=await context.newPage();
+  try {
+    await ready(other);
+    await page.getByText('找回导出的反馈',{exact:true}).click();
+    const firstChooserPromise=page.waitForEvent('filechooser');
+    await page.locator('#importButton').click();
+    const firstChooser=await firstChooserPromise;
+    // The picker was already open when another real tab changed the draft.
+    await other.locator('#note').fill('A different opinion from the other tab');
+    await expect(page.locator('#conflictBanner')).toBeVisible();
+    await firstChooser.setFiles(backupPath);
+    await expect(page.locator('#importStatus')).toContainText('未导入');
+    expect((await exported(page)).photos).toEqual(local.photos);
+    expect(await receipt(request)).toEqual(saved);
+    await expect(page.locator('#conflictBanner')).toBeVisible();
+
+    await page.locator('#keepLocal').click();
+    await expect(page.locator('#conflictBanner')).toBeHidden();
+    const retryChooserPromise=page.waitForEvent('filechooser');
+    await page.locator('#importButton').click();
+    const retryChooser=await retryChooserPromise;
+    // Use the identical on-disk path: replacing it with an in-memory upload
+    // would hide the browser's same-file cancellation behavior.
+    await retryChooser.setFiles(backupPath);
+    await expect(page.locator('#importStatus')).toContainText('补入 1 张');
+    const recovered=await exported(page);
+    expect(recovered.photos[0]).toEqual(local.photos[0]);
+    expect(recovered.photos[1]).toEqual(backup.photos[1]);
+    expect(recovered.photos.slice(2)).toEqual(local.photos.slice(2));
+    expect(recovered.draft).toBe(true);expect(recovered.submittedAt).toBeNull();
+    expect(await receipt(request)).toEqual(saved);
+    await expect(page.locator('#note')).toHaveValue('This page has a newer opinion to preserve');
+    await expect(page.locator('#handoffButton')).toBeDisabled();
+    await expect(page.locator('#submissionStatus')).toContainText('尚未提交');
+    await page.locator('.import-section').scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath('same-backup-after-conflict.png')});
+  } finally {await other.close();}
+});
+
 test('source, previous and reference comparisons remain clear in desktop and narrow touch layouts',async({page,browser},testInfo)=>{
   await stop();
   manifest.photos[0].comparisons={source:'arch',previous:'triangle',reference:'reference'};
