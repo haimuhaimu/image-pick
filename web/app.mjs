@@ -270,18 +270,26 @@ function navigate(delta) {
   if(id) selectPhoto(id);
 }
 
+function displaySize(view) {
+  const {image,photo}=view;
+  // The decoder applies image orientation; keep canonical album metadata intact.
+  return photo && image.dataset.photoId===photo.id && image.complete && image.naturalWidth && image.naturalHeight
+    ? {width:image.naturalWidth,height:image.naturalHeight} : photo;
+}
+
 function geometry(view) {
   const photo=view.photo;
   if (!photo) return null;
-  const vw=view.element.clientWidth,vh=view.element.clientHeight,fit=Math.min(vw/photo.width,vh/photo.height);
+  const {width,height}=displaySize(view);
+  const vw=view.element.clientWidth,vh=view.element.clientHeight,fit=Math.min(vw/width,vh/height);
   let baseZoom=1,anchor=[.5,.5];
   if (faceMode && photo.faceBox && fit>0) {
     const [left,top,right,bottom]=photo.faceBox;
     anchor=[(left+right)/2,(top+bottom)/2];
-    baseZoom=clamp(Math.min(vw/((right-left)*photo.width*1.6),vh/((bottom-top)*photo.height*1.6))/fit,1,8);
+    baseZoom=clamp(Math.min(vw/((right-left)*width*1.6),vh/((bottom-top)*height*1.6))/fit,1,8);
   }
   const center=[clamp(anchor[0]+pan[0],0,1),clamp(anchor[1]+pan[1],0,1)];
-  return {...fitTransform(photo.width,photo.height,vw,vh,baseZoom*zoom,center),baseZoom,anchor};
+  return {...fitTransform(width,height,vw,vh,baseZoom*zoom,center),baseZoom,anchor};
 }
 
 function positionPhotos() {
@@ -326,6 +334,7 @@ function loadImage(view,photo) {
     view.image.hidden=false;
     message.hidden=true;
     positionPhotos();
+    if(view===viewports[0])renderPhotoMeta();
   };
   view.image.onload=finish;
   view.image.onerror=()=>{
@@ -340,13 +349,18 @@ function loadImage(view,photo) {
   if(view.image.complete && view.image.naturalWidth) finish();
 }
 
+function renderPhotoMeta() {
+  const photo=current(),size=displaySize(viewports[0]);
+  $('photoMeta').textContent=photo ? `${size.width} × ${size.height} / ${photo.group}` : '更换下方筛选条件后继续选片。';
+  if(photo&&reviewContext)$('photoMeta').textContent=`${canReview(photo.id)?'本轮新图':historical(photo.id)?'历史版本 · 只读':'参考图 · 只读'} / ${size.width} × ${size.height}`;
+}
+
 function renderReview(updateNote=true) {
   const photo=current(),row=currentReview();
   const editable=Boolean(photo&&canReview(photo.id));
   $('photoCode').textContent=photo?.code ?? '';
   $('photoTitle').textContent=photo?.title ?? '没有符合筛选的图片';
-  $('photoMeta').textContent=photo ? `${photo.width} × ${photo.height} / ${photo.group}` : '更换下方筛选条件后继续选片。';
-  if(photo&&reviewContext)$('photoMeta').textContent=`${editable?'本轮新图':historical(photo.id)?'历史版本 · 只读':'参考图 · 只读'} / ${photo.width} × ${photo.height}`;
+  renderPhotoMeta();
   $('baselineLabel').textContent=photo ? photo.baseline === 'selected' ? '来源记录：已精选（不代表本次确认）' : '来源记录：候选图片' : '';
   $('verdictText').textContent=row?.localVerdict ? `本次标记：${labels[row.localVerdict]}` : '本次未标记';
   document.querySelectorAll('[data-verdict]').forEach(button=>{
@@ -561,7 +575,7 @@ $('useExternal').onclick=()=>{
     const raw=localStorage.getItem(draftKey(album)),incoming=readLocalState(raw,album);
     if(!incoming) throw new Error('另一份草稿目前无法读取；本页内容未更改，请导出备份。');
     reviews=incoming.photos;pendingSubmission=incoming.pendingSubmission;storageSeen=raw;externalConflict=null;storageFailed=false;submissionError='';
-    if(!filtered().some(photo=>photo.id === currentId))currentId=filtered()[0]?.id ?? null;
+    if(!filtered().some(photo=>photo.id === currentId)){currentId=filtered()[0]?.id ?? null;resetView();}
     render();renderSaveStatus();
   } catch(error) {notify(error.message);}
 };
@@ -605,7 +619,8 @@ for(const view of viewports) {
     if(last && transform.zoom>1.01){
       const vw=element.clientWidth,vh=element.clientHeight,actual=renderedCenter(transform,vw,vh);
       const requested=[clamp(actual[0]-(event.clientX-last[0])/transform.width,0,1),clamp(actual[1]-(event.clientY-last[1])/transform.height,0,1)];
-      const bounded=renderedCenter(fitTransform(view.photo.width,view.photo.height,vw,vh,transform.zoom,requested),vw,vh);
+      const {width,height}=displaySize(view);
+      const bounded=renderedCenter(fitTransform(width,height,vw,vh,transform.zoom,requested),vw,vh);
       pan=[bounded[0]-transform.anchor[0],bounded[1]-transform.anchor[1]];positionPhotos();
     }
     last=[event.clientX,event.clientY];

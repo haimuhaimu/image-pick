@@ -470,6 +470,63 @@ test('another tab cannot silently overwrite this tab and conflict backup retains
   await other.close();
 });
 
+test('adopting another tab draft resets the image view only when the filtered photo changes',async({page,context,request},testInfo)=>{
+  await ready(page);
+  await page.locator('#note').fill('Submitted feedback remains an independent snapshot');
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#submissionStatus')).toContainText('已提交');
+  const saved=await receipt(request);
+  const other=await context.newPage();
+  await ready(other);
+  await other.locator('#statusFilter').selectOption('unreviewed');
+  await other.locator('#zoomIn').click();
+  await other.locator('#zoomIn').click();
+  await other.locator('#zoomIn').click();
+  const zoomed=await other.locator('#zoomValue').textContent();
+  expect(zoomed).not.toBe('1×');
+
+  // Adopting changed feedback for the same photo must not interrupt inspection.
+  await page.locator('#note').fill('New draft feedback stays separate from the saved receipt');
+  await other.locator('#conflictBanner').waitFor({state:'visible'});
+  const samePhotoDraft=await exported(page);
+  await other.locator('#useExternal').click();
+  await expect(other.locator('#conflictBanner')).toBeHidden();
+  await expect(other.locator('#photoCode')).toHaveText('circle');
+  await expect(other.locator('#zoomValue')).toHaveText(zoomed);
+  await expect(other.locator('#note')).toHaveValue('New draft feedback stays separate from the saved receipt');
+  expect((await exported(other)).photos).toEqual(samePhotoDraft.photos);
+  expect(await receipt(request)).toEqual(saved);
+
+  // Marking that photo elsewhere removes it from this tab's unreviewed filter.
+  await page.locator('[data-verdict="selected"]').click();
+  await other.locator('#conflictBanner').waitFor({state:'visible'});
+  const changedPhotoDraft=await exported(page);
+  await other.locator('#useExternal').click();
+  await expect(other.locator('#conflictBanner')).toBeHidden();
+  await expect(other.locator('#photoCode')).toHaveText('arch');
+  await expect.poll(()=>other.locator('#currentImage').evaluate(img=>img.complete&&img.naturalWidth>0)).toBe(true);
+  await expect(other.locator('#note')).toHaveValue('');
+  const adopted=await exported(other);
+  expect(adopted.photos).toEqual(changedPhotoDraft.photos);
+  expect(adopted.photos[0].note).toBe('New draft feedback stays separate from the saved receipt');
+  expect(adopted.photos[0].localVerdict).toBe('selected');
+  expect(adopted.draft).toBe(true);
+  expect(adopted.submittedAt).toBeNull();
+  expect(await receipt(request)).toEqual(saved);
+  await expect(other.locator('#submissionStatus')).toContainText('尚未提交');
+  await other.screenshot({path:testInfo.outputPath('external-draft-filtered-photo.png')});
+  await expect(other.locator('#zoomValue')).toHaveText('1×');
+  const bounds=await other.locator('#currentImage').evaluate(img=>{
+    const image=img.getBoundingClientRect(),viewport=img.parentElement.getBoundingClientRect();
+    return {left:image.left,top:image.top,right:image.right,bottom:image.bottom,viewport:{left:viewport.left,top:viewport.top,right:viewport.right,bottom:viewport.bottom}};
+  });
+  expect(bounds.left).toBeGreaterThanOrEqual(bounds.viewport.left-1);
+  expect(bounds.top).toBeGreaterThanOrEqual(bounds.viewport.top-1);
+  expect(bounds.right).toBeLessThanOrEqual(bounds.viewport.right+1);
+  expect(bounds.bottom).toBeLessThanOrEqual(bounds.viewport.bottom+1);
+  await other.close();
+});
+
 test('same-origin album changes and changed revisions do not inherit old draft opinions',async({page})=>{
   await ready(page);
   await page.locator('#note').fill('Only for this image version');
