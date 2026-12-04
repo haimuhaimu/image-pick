@@ -60,6 +60,8 @@ Full uncropped main image, thumbnails, overview, previous/next, optional per-pho
 
 Draft key includes album.id + manifestDigest. Keep separate statusUpdatedAt/noteUpdatedAt. Browser-local draft vs submitted receipt are distinct; re-open with no local draft can initialize from the last submitted receipt. Never silently overwrite pending local edits with another tab. On storage conflict retain this tab's draft, visibly warn and offer export; no silently truncated merged notes. Submission uses a fresh ID for a new snapshot, reuses the exact ID+payload on retry after uncertain network failure, and acknowledges receipt only after server confirms. Export/download remains available when offline; exported draft includes `submittedAt:null` and `draft:true`, so no agent mistakes it for a receipt. Dirty edits after a submission must visibly say not submitted.
 
+A temporary tab conflict clears when the stored draft and pending submission exactly match this page again, including after another tab finishes submitting. This only removes the conflict: it does not adopt a receipt or acknowledge this page's feedback. New local edits or a different pending snapshot keep the conflict protection in place.
+
 ## Backward-compatible feedback handoff extension
 
 Schema 1 remains valid. Legacy manifests without optional comparison fields produce exactly the old digest. Legacy review rows without issue fields retain the old serialized receipt and retry identity. No migration or rewriting of receipts is performed.
