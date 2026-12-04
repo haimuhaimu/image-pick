@@ -70,10 +70,13 @@ function renderSubmissionStatus() {
 }
 
 function checkExternal(raw) {
-  if (raw === storageSeen) return false;
+  // A neighboring tab may finish a submission and restore the same stored draft.
+  // Recheck an existing conflict: this page could also have edited in the meantime.
+  if (raw === storageSeen && !externalConflict) return false;
   const incoming=readLocalState(raw,album);
   if (incoming && !receiveExternalDraft(reviews,incoming.photos).conflict && samePending(pendingSubmission,incoming.pendingSubmission)) {
     storageSeen=raw;
+    if (externalConflict) {externalConflict=null;renderSaveStatus();}
     return false;
   }
   externalConflict={raw,state:incoming};

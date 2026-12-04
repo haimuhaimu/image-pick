@@ -470,6 +470,94 @@ test('another tab cannot silently overwrite this tab and conflict backup retains
   await other.close();
 });
 
+test('a confirmed identical shared draft clears its transient tab conflict without acknowledging a handoff',async({page,context,request},testInfo)=>{
+  await ready(page);
+  await page.locator('#note').fill('Shared draft awaiting explicit submission');
+  const before=await exported(page),other=await context.newPage();
+  await ready(other);
+  await expect(other.locator('#conflictBanner')).toBeHidden();
+  await other.evaluate(()=>{
+    window.reviewStorageEvents=[];
+    window.addEventListener('storage',event=>{
+      if(event.key?.startsWith('image-pick:review:')&&event.newValue){
+        const state=JSON.parse(event.newValue);
+        window.reviewStorageEvents.push({pending:state.pendingSubmission?.submissionId??null,conflict:!document.getElementById('conflictBanner').hidden});
+      }
+    });
+  });
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#submissionStatus')).toContainText('已提交');
+  // Wait until B has handled both real storage events, not merely A's response.
+  await expect.poll(()=>other.evaluate(()=>window.reviewStorageEvents.length)).toBe(2);
+  const events=await other.evaluate(()=>window.reviewStorageEvents);
+  expect(events[0].pending).toEqual(expect.any(String));
+  expect(events[0].conflict).toBe(true);
+  expect(events[1].pending).toBeNull();
+  const saved=await receipt(request);
+  expect(saved.photos[0].note).toBe('Shared draft awaiting explicit submission');
+  expect((await exported(other)).photos).toEqual(before.photos);
+  await expect(other.locator('#handoffButton')).toBeDisabled();
+  await expect(other.locator('#submissionStatus')).toContainText('尚未提交');
+  await other.screenshot({path:testInfo.outputPath('identical-draft-after-ack.png')});
+  await expect(other.locator('#conflictBanner')).toBeHidden();
+  await expect(other.locator('#submitButton')).toBeEnabled();
+  expect(await receipt(request)).toEqual(saved);
+  await other.setViewportSize({width:390,height:844});
+  await other.screenshot({path:testInfo.outputPath('identical-draft-after-ack-narrow.png'),fullPage:true});
+  await other.locator('#submitButton').click();
+  await expect(other.locator('#submissionStatus')).toContainText('已提交');
+  const next=await receipt(request);
+  expect(next.submissionId).not.toBe(saved.submissionId);
+  expect(next.photos).toEqual(saved.photos);
+  await expect(other.locator('#handoffButton')).toBeEnabled();
+  await other.close();
+});
+
+test('a confirmed shared draft keeps the conflict when this tab edited during submission',async({page,context,request},testInfo)=>{
+  await ready(page);
+  await page.locator('#note').fill('Snapshot that the server must preserve');
+  const other=await context.newPage();
+  await ready(other);
+  const key=`image-pick:review:v1:${loaded.album.id}:${loaded.album.manifestDigest}`;
+  const originalRaw=await other.evaluate(key=>localStorage.getItem(key),key);
+  await other.evaluate(()=>{
+    window.reviewStorageEvents=[];
+    window.addEventListener('storage',event=>{
+      if(event.key?.startsWith('image-pick:review:')&&event.newValue)window.reviewStorageEvents.push(event.newValue);
+    });
+  });
+  let release,stored;
+  const held=new Promise(resolve=>{release=resolve;}),storedPromise=new Promise(resolve=>{stored=resolve;});
+  // The real server validates and stores the receipt; only its acknowledgment waits.
+  await page.route('**/api/feedback',async route=>{
+    const response=await route.fetch();
+    expect(response.ok()).toBeTruthy();stored();await held;await route.fulfill({response});
+  },{times:1});
+  try {
+    await page.locator('#submitButton').click();
+    await storedPromise;
+    const saved=await receipt(request);
+    await expect(other.locator('#conflictBanner')).toBeVisible();
+    await other.locator('#note').fill('This tab has a newer unsaved opinion');
+    const unsaved=await exported(other);
+    release();
+    await expect(page.locator('#submissionStatus')).toContainText('已提交');
+    await expect.poll(()=>other.evaluate(()=>window.reviewStorageEvents.length)).toBe(2);
+    expect(await other.evaluate(key=>localStorage.getItem(key),key)).toBe(originalRaw);
+    await expect(other.locator('#conflictBanner')).toBeVisible();
+    await expect(other.locator('#submitButton')).toBeDisabled();
+    await expect(other.locator('#handoffButton')).toBeDisabled();
+    await expect(other.locator('#note')).toHaveValue('This tab has a newer unsaved opinion');
+    const after=await exported(other);
+    expect(after.photos).toEqual(unsaved.photos);
+    expect(after.draft).toBe(true);expect(after.submittedAt).toBeNull();
+    expect(await receipt(request)).toEqual(saved);
+    expect(saved.photos[0].note).toBe('Snapshot that the server must preserve');
+    await other.locator('#conflictBanner').scrollIntoViewIfNeeded();
+    await other.screenshot({path:testInfo.outputPath('changed-draft-conflict-preserved.png')});
+  } finally {release();await other.close();}
+});
+
 test('adopting another tab draft resets the image view only when the filtered photo changes',async({page,context,request},testInfo)=>{
   await ready(page);
   await page.locator('#note').fill('Submitted feedback remains an independent snapshot');
