@@ -74,6 +74,7 @@ export function createAlbumServer({ album, images, reviewsDirectory, reviewConte
       if (req.method === 'GET' && path.startsWith('/images/')) {
         const image = images.get(path.slice('/images/'.length));
         if (!image) return json(res, 404, { error: 'Image not found' });
+        if (req.url !== `${path}?digest=${album.manifestDigest}`) reject('图片版本与本页不一致。请先导出草稿，再重新打开相册；不会替换为另一版本的图片。', 409);
         res.writeHead(200, { 'Content-Type': image.mimeType, 'Content-Length': image.bytes.length });
         return res.end(image.bytes);
       }

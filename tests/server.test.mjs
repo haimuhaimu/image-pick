@@ -34,12 +34,57 @@ test('bootstrap returns token and only public metadata while image route retains
   assert.match(first.headers['content-security-policy'], /default-src 'self'/);
   assert.equal(first.headers['x-content-type-options'], 'nosniff'); assert.equal(first.headers['x-frame-options'], 'DENY');
   await writeFile(join(f.dir, 'image-1.png'), png(9, 9));
-  const image = await http(f.url, { path: '/images/photo-1' });
+  const image = await http(f.url, { path: f.album.photos[0].url });
   assert.equal(image.status, 200); assert.equal(image.headers['content-type'], 'image/png');
   assert.deepEqual(image.bytes, f.images.get('photo-1').bytes);
   for (const path of ['/album.json', '/images/../album.json', '/images/%2e%2e%2falbum.json', '/images/unknown', '/src/server.mjs']) {
     const response = await http(f.url, { path }); assert.equal(response.status, 404, path);
   }
+});
+
+test('an old image URL never serves new bytes after a different snapshot reuses the port', async (t) => {
+  const f = await running(t);
+  const oldPhoto = (await http(f.url)).json().album.photos[0];
+  const oldImage = await http(f.url, { path: oldPhoto.url });
+  assert.equal(oldImage.status, 200);
+  const port = f.server.address().port;
+  await new Promise(resolve => { f.server.close(resolve); f.server.closeAllConnections(); });
+  await writeFile(join(f.dir, 'image-1.png'), png(9, 9));
+  const next = await loadAlbum(f.manifest);
+  assert.notEqual(next.album.manifestDigest, f.album.manifestDigest);
+  const replacement = createAlbumServer({ ...next, reviewsDirectory: f.reviews });
+  await new Promise((resolve, reject) => { replacement.once('error', reject); replacement.listen(port, '127.0.0.1', resolve); });
+  t.after(() => new Promise(resolve => { replacement.close(resolve); replacement.closeAllConnections(); }));
+
+  const stale = await http(f.url, { path: oldPhoto.url });
+  assert.equal(stale.status, 409, 'the old viewer must not download a different snapshot under its old labels');
+  assert.match(stale.headers['content-type'], /application\/json/);
+  const currentPhoto = (await http(f.url)).json().album.photos[0];
+  const current = await http(f.url, { path: currentPhoto.url });
+  assert.equal(current.status, 200);
+  assert.deepEqual(current.bytes, png(9, 9));
+  assert.notDeepEqual(current.bytes, oldImage.bytes);
+});
+
+test('image routes reject unbound and ambiguous snapshot URLs but retain same-version links', async (t) => {
+  const f = await running(t);
+  const photo = f.album.photos[0];
+  const expectedUrl = `/images/photo-1?digest=${f.album.manifestDigest}`;
+  assert.equal(photo.url, expectedUrl);
+  for (const path of ['/images/photo-1', '/images/photo-1?digest=', '/images/photo-1?digest=stale', `${expectedUrl}&digest=stale`]) {
+    const response = await http(f.url, { path });
+    assert.equal(response.status, 409, path);
+    assert.match(response.headers['content-type'], /application\/json/);
+  }
+  const port = f.server.address().port;
+  await new Promise(resolve => { f.server.close(resolve); f.server.closeAllConnections(); });
+  const same = await loadAlbum(f.manifest);
+  const replacement = createAlbumServer({ ...same, reviewsDirectory: f.reviews });
+  await new Promise((resolve, reject) => { replacement.once('error', reject); replacement.listen(port, '127.0.0.1', resolve); });
+  t.after(() => new Promise(resolve => { replacement.close(resolve); replacement.closeAllConnections(); }));
+  const image = await http(f.url, { path: photo.url });
+  assert.equal(image.status, 200);
+  assert.deepEqual(image.bytes, f.images.get(photo.id).bytes);
 });
 
 test('host, origin, fetch metadata and submission token reject cross-origin access', async (t) => {

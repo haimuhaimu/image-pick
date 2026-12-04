@@ -144,7 +144,8 @@ test('a live server snapshot cannot authorize changed on-disk images through the
   const request = submission(server.album, 'test-old-server-snapshot'); request.photos[0].localVerdict = 'rework';
   const receipt = await server.post(request);
   const saved = await reviewFiles(f.reviews);
-  const response = await fetch(`${server.url}/images/photo-1`);
+  const response = await fetch(`${server.url}${server.album.photos[0].url}`);
+  assert.equal(response.status, 200);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), original);
   await assert.rejects(server.handoff(receipt), error => error.code === 1 && error.stdout === '' && /version|digest/i.test(error.stderr));
   const current = JSON.parse((await exec(process.execPath, [cli, 'validate', f.manifest])).stdout);

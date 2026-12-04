@@ -152,7 +152,7 @@ export async function loadAlbum(manifestPath) {
   requireValue(photos.every(p => Object.values(p.comparisons ?? {}).every(id => ids.has(id))), 'Comparison photo does not exist');
   const metadata = { schemaVersion: 1, id: manifest.id, revision: manifest.revision, title: manifest.title, photos };
   const manifestDigest = createHash('sha256').update(JSON.stringify({ metadata, imageHashes: hashes })).digest('hex');
-  // Public content identity is derived after canonical hashing, so old albums
+  // Public content identity and snapshot URLs are derived after canonical hashing, so old albums
   // retain the digest used by their existing drafts and immutable receipts.
-  return { album: freeze({ ...metadata, photos: photos.map((photo, i) => ({ ...photo, sha256: hashes[i] })), manifestDigest }), images };
+  return { album: freeze({ ...metadata, photos: photos.map((photo, i) => ({ ...photo, url: `${photo.url}?digest=${manifestDigest}`, sha256: hashes[i] })), manifestDigest }), images };
 }

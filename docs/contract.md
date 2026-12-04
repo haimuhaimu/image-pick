@@ -26,12 +26,12 @@ Load a bounded, immutable in-memory snapshot of image bytes (maximum 32 MiB/imag
 
 ## Server contract
 
-`loadAlbum(manifestPath)` in `src/manifest.mjs` → `{album, images}`. Public `album` contains `{schemaVersion:1,id,revision,title,manifestDigest,photos}`. Each public photo contains `{id,code,title,group,baseline,seedId,faceBox,width,height,mimeType,url}`; seedId/faceBox are null when absent, code=id, url=`/images/<id>`. Private `images` is a Map of ID to `{bytes,mimeType}` and never sent as metadata.
+`loadAlbum(manifestPath)` in `src/manifest.mjs` → `{album, images}`. Public `album` contains `{schemaVersion:1,id,revision,title,manifestDigest,photos}`. Each public photo contains `{id,code,title,group,baseline,seedId,faceBox,width,height,mimeType,url}`; seedId/faceBox are null when absent, code=id, url=`/images/<id>?digest=<manifestDigest>`. The version-bound URL is derived **after** canonical hashing; legacy digests, draft keys and immutable receipts do not change. Private `images` is a Map of ID to `{bytes,mimeType}` and never sent as metadata.
 
 `createAlbumServer({album,images,reviewsDirectory,reviewContext=null})` in `src/server.mjs` → Node HTTP server. It serves `web/index.html`, `web/styles.css`, `web/app.mjs`, `web/model.mjs`, and no other disk files. For frontend tests `web/model.mjs` is served at `/model.mjs`.
 
 - GET `/api/album` → `{album,token,receipt}` (latest validated receipt or null), plus optional `reviewContext` when launched with a context sidecar.
-- GET `/images/<id>` → immutable bytes from the loaded snapshot, without disk paths.
+- GET `/images/<id>?digest=<manifestDigest>` → immutable bytes from that loaded snapshot, without disk paths. A missing, stale or ambiguous digest returns JSON 409, never another version's bytes. Clients must use the returned URL verbatim. This deliberately rejects pre-fix unversioned image links; preserve/export their drafts before reopening the viewer. Same-version restarts retain valid image URLs.
 - POST `/api/feedback` with `Content-Type: application/json`, `X-Image-Pick-Token` from bootstrap, and exact same Origin → request below, response `{receipt}`. Request body max 4 MiB. All API errors JSON `{error}`; malformed input 400, source/token failure 403, submission collision 409, write failure 500. No CORS allow headers.
 
 Allow exact current server Host (127.0.0.1 + bound port); GET requests with an Origin must match. POST requires the Origin. Check fetch metadata when present. Random token per server start. CSP, no-sniff, frame denial, and no-store sensitive responses. Security protects against websites/other origins, not a malicious process running as the same OS user.
@@ -54,7 +54,7 @@ Receipt same top-level as request plus `{revision,submittedAt,projectRegistryMod
 
 ## Browser behavior
 
-Full uncropped main image, thumbnails, overview, previous/next, optional per-photo focus region, pan/zoom, optional side-by-side reference, filter, selected/rework/reject, plain-text notes, light/dark and narrow-screen layout. A baseline selection is visibly separate from current local marking. No focus box = disabled focus shortcut. Dynamic group counts and no fixed batch sizes or project-specific identities.
+Full uncropped main image, thumbnails, overview, previous/next, optional per-photo focus region, pan/zoom, optional side-by-side reference, filter, selected/rework/reject, plain-text notes, light/dark and narrow-screen layout. All image views and original downloads use the version-bound URL. Downloads pin the clicked photo, check the response and save those bytes without a second image request. Failure stays visible beside the save link and preserves the page's edits; no automatic reload. Browser download initiation is not proof that the user saved a file. A baseline selection is visibly separate from current local marking. No focus box = disabled focus shortcut. Dynamic group counts and no fixed batch sizes or project-specific identities.
 
 Draft key includes album.id + manifestDigest. Keep separate statusUpdatedAt/noteUpdatedAt. Browser-local draft vs submitted receipt are distinct; re-open with no local draft can initialize from the last submitted receipt. Never silently overwrite pending local edits with another tab. On storage conflict retain this tab's draft, visibly warn and offer export; no silently truncated merged notes. Submission uses a fresh ID for a new snapshot, reuses the exact ID+payload on retry after uncertain network failure, and acknowledges receipt only after server confirms. Export/download remains available when offline; exported draft includes `submittedAt:null` and `draft:true`, so no agent mistakes it for a receipt. Dirty edits after a submission must visibly say not submitted.
 

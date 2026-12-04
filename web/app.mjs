@@ -8,6 +8,7 @@ let album=null,token=null,receipt=null,reviews=[],currentId=null,group=null,stat
 let reviewContext=null,scope='current',lastCurrentView=null;
 let storageSeen=null,storageFailed=false,storageMessage='',externalConflict=null,pendingSubmission=null,sending=false,submissionError='';
 let comparing=false,comparisonRole='reference',faceMode=false,zoom=1,pan=[0,0],toastTimer;
+let downloadingImage=false;
 const viewports=[
   {element:$('currentViewport'),image:$('currentImage'),photo:null},
   {element:$('referenceViewport'),image:$('referenceImage'),photo:null},
@@ -183,6 +184,39 @@ function downloadDraft() {
   notify('草稿已导出；文件不是提交回执，原图未改动。');
 }
 
+async function downloadImage(event) {
+  event.preventDefault();
+  const photo=current();
+  if (!photo || downloadingImage) return;
+  downloadingImage=true;
+  $('downloadImage').setAttribute('aria-disabled','true');
+  const output=$('downloadStatus');
+  output.hidden=false;
+  output.textContent=`正在读取 ${photo.code} 的本版原图…`;
+  try {
+    const response=await fetch(photo.url,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    if (!response.ok) {
+      if (response.status === 409) throw new Error('图片版本已改变，请先导出草稿，再重新打开相册。');
+      throw new Error('请确认本地服务仍在运行，然后重试。');
+    }
+    if (response.headers.get('content-type') !== photo.mimeType) throw new Error('图片格式与本页不一致，请先保留草稿，再重新打开相册。');
+    // Save the response already checked above, not a second request that could
+    // reach a different service after a restart. The selected photo is pinned.
+    const data=await response.blob();
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(data);
+    link.download=`${photo.id}.${{'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[photo.mimeType]}`;
+    try {link.click();} finally {setTimeout(()=>URL.revokeObjectURL(link.href),2000);}
+    output.textContent=`${photo.code} 的本版原图已交给浏览器保存；原图未改动。`;
+  } catch (error) {
+    const message=error.name === 'TimeoutError' ? '读取超时，请确认本地服务后重试。' : error.message;
+    output.textContent=`${photo.code} 未保存。${message} 本页评价已保留。`;
+  } finally {
+    downloadingImage=false;
+    $('downloadImage').removeAttribute('aria-disabled');
+  }
+}
+
 async function recoverDraft(file) {
   if (!file || !album || sending || externalConflict || scopeConflict()) return;
   try {
@@ -299,7 +333,7 @@ function loadImage(view,photo) {
     const retry=document.createElement('button');
     retry.textContent='重新加载';
     retry.onclick=()=>loadImage(view,photo);
-    message.replaceChildren(document.createTextNode('图片暂时无法读取，请确认本地服务仍在运行。'),retry);
+    message.replaceChildren(document.createTextNode('图片暂时无法读取，服务可能已停止或版本已改变。请先导出草稿，再重新打开相册。'),retry);
     message.hidden=false;
   };
   view.image.src=photo.url;
@@ -505,6 +539,7 @@ $('overview').onclick=event=>{
   }
 };
 $('exportButton').onclick=$('conflictExport').onclick=downloadDraft;
+$('downloadImage').onclick=downloadImage;
 $('scopeBackup').onclick=()=>{
   const data=new Blob([JSON.stringify(makeLocalState(album,reviews,pendingSubmission),null,2)],{type:'application/json;charset=utf-8'});
   const link=document.createElement('a');link.href=URL.createObjectURL(data);link.download=`${album.id}-scope-backup.json`;link.click();
@@ -597,7 +632,7 @@ async function initialize() {
   try {
     const data=await fetchJSON('/api/album');
     if(!data.album || !Array.isArray(data.album.photos) || !data.album.photos.length || data.album.photos.length>500 || typeof data.token !== 'string')throw new Error('相册清单不完整。');
-    if(data.album.photos.some(photo=>photo.url !== `/images/${photo.id}`))throw new Error('图片地址不属于本地相册。');
+    if(data.album.photos.some(photo=>photo.url !== `/images/${photo.id}?digest=${data.album.manifestDigest}`))throw new Error('图片地址未绑定本地相册版本。');
     album=data.album;token=data.token;receipt=data.receipt;reviewContext=data.reviewContext??null;scope='current';lastCurrentView=null;
     $('album').classList.toggle('with-context',Boolean(reviewContext));
     // A historical image's own verdict comes before its earlier rework context.
