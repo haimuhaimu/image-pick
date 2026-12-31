@@ -46,6 +46,23 @@ test('review context pins exact history without changing the current album or in
   assert.equal((await loadAlbum(f.manifestPath)).album.manifestDigest,f.album.manifestDigest);
 });
 
+test('historical annotations are frozen display evidence, never editable current review rows',async t=>{
+  const f=await setup(t);
+  const request=submission(f.old.album,'marked');
+  Object.assign(request.photos[0],{localVerdict:'rework',annotations:[{box:[.1,0,1,.5],note:'edge'}],annotationsUpdatedAt:null});
+  await saveReceipt(f.old.album,request,f.reviews);
+  f.context.history[0].submissionId='marked';
+  f.context.results[0].previousSubmissionId='marked';
+  const context=await f.load();
+  const feedback=context.history[0].feedback;
+  assert.deepEqual(feedback,{localVerdict:'rework',note:'',annotations:[{box:[.1,0,1,.5],note:'edge'}]});
+  assert.throws(()=>{feedback.annotations[0].box[0]=0;});
+  const attempted=submission(f.album,'cannot-copy');
+  Object.assign(attempted.photos[0],{annotations:feedback.annotations,annotationsUpdatedAt:null});
+  await assert.rejects(saveReceipt(f.album,attempted,f.reviews,context),{statusCode:409});
+  assert.equal((await readFeedback(f.album,f.reviews)).receipt,null);
+});
+
 test('context submissions protect historical rows, bind the displayed scope and allow exact retries',async t=>{
   const f=await setup(t),context=await f.load(),loaded=await loadAlbum(f.manifestPath);
   const initial=submission(f.album,'initial');initial.photos[0].note='Existing history opinion';

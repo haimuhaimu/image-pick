@@ -51,3 +51,57 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
 @media(max-width:767px){.with-context .viewer:has(.compare){height:calc(100dvh - 300px);min-height:380px}.with-context .photo-panes.compare{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr)}.with-context .review-panel{padding:20px}.with-context #revisionCard .feedback-copy{max-height:120px}}
 @media(max-width:767px){.context-card{font-size:14px;padding:16px}.context-block>strong{font-size:13px}.context-card .muted{font-size:12px}.context-link{min-height:44px}.group-tabs[aria-label="本轮与历史"] button{min-height:40px}.film-toolbar:has(.group-tabs[aria-label="本轮与历史"]){flex-wrap:wrap;height:auto;min-height:46px;padding:3px 0}.film-section:has(.group-tabs[aria-label="本轮与历史"]){height:auto;min-height:140px}.group-tabs[aria-label="本轮与历史"]{overflow:visible;flex-shrink:0}}
 @media(max-width:767px){.submission-bar{align-items:flex-start}.submission-bar>button{font-size:11px;padding:5px 8px}.handoff-actions{align-items:flex-start;flex-direction:column}.issue-tags button{min-height:40px}.view-modes select{font-size:12px}.viewer:has(#comparisonRole:not([hidden])){grid-template-rows:90px minmax(0,1fr) 44px}}
+/* Annotation geometry is relative to the image, never the grey letterbox. */
+#annotateButton { display:flex; align-items:center; gap:5px; color:var(--selected-text); background:var(--selected-bg); font-weight:600; }
+#annotateButton[aria-pressed="true"] { color:var(--surface); background:var(--accent); }
+.album.focus #annotateButton,.album.focus .annotation-layer,.album.focus #annotationPanel { display:none; }
+.image-viewport.annotating { cursor:crosshair; touch-action:none; }
+.photo-pane:has(.annotating) figcaption { color:var(--selected-text); font-weight:600; }
+.annotation-layer { position:absolute; inset:0 auto auto 0; pointer-events:none; }
+.annotation-ring {
+  position:absolute; border:2px solid #cf3d18; border-radius:50%;
+  box-shadow:0 0 0 1.5px #fff, inset 0 0 0 1px #fff9;
+}
+.annotation-ring.preview { border-style:dashed; background:#ff461320; }
+.annotation-ring.active { border-width:3px; }
+.annotation-pin {
+  position:absolute; left:13%; top:13%; margin:-12px 0 0 -12px;
+  border-radius:50%; width:24px; height:24px; min-height:0;
+  padding:0; border:2px solid white; font-size:12px;
+  background:#b63314; color:#fff; font-weight:700;
+  pointer-events:auto; box-shadow:0 1px 5px #18110d44;
+}
+.annotation-pin:hover:not(:disabled),.active .annotation-pin { background:#932709; }
+.annotating .annotation-pin { pointer-events:none; }
+#annotationPanel { margin-bottom:18px; }
+.annotation-heading,.annotation-row>div,#annotationHint { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.annotation-heading h3 { color:var(--ink); font-size:14px; font-weight:600; margin:0; }
+#annotationCount,.annotation-row span { font-size:11px; font-weight:400; color:var(--muted); font-variant-numeric:tabular-nums; }
+#annotationPanel button { min-height:30px; padding:3px 5px; font-size:12px; color:var(--muted); }
+#annotationList { display:grid; gap:8px; }
+.annotation-row { min-width:0; border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:3px 8px 8px; }
+#annotationPanel .annotation-row button:first-child { color:#fff; background:#b63314; font-size:11px; font-weight:600; min-height:22px; }
+.annotation-row.active { border-color:var(--accent); }
+.annotation-row span { margin-right:auto; }
+.annotation-row textarea,.annotation-row p { min-height:0; line-height:1.5; padding:7px; margin-top:3px; }
+.annotation-row p { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
+#annotationHint { font-size:11px; color:var(--muted); margin-top:6px; }
+#annotationHint #markRework { color:var(--selected-text); background:var(--selected-bg); padding-inline:9px; }
+@media(max-width:1023px) {
+  .viewer-footer { gap:6px; }
+  .viewer-footer button { padding:5px 8px; }
+  .annotation-row>div { gap:3px; }
+}
+@media(max-width:767px) {
+  #annotationPanel { order:1; margin:0 12px 8px; }
+  .annotation-row textarea { font-size:16px; }
+  #annotationPanel button { min-height:36px; padding-inline:9px; }
+  .viewer-footer { gap:3px; justify-content:space-evenly; }
+  .viewer-footer button { padding-inline:5px; }
+  #position { min-width:0; }
+}
+@media(max-width:350px) {
+  #annotateButton svg { display:none; }
+  .viewer-footer button { padding-inline:3px; }
+  .top-actions button { padding-inline:5px; }
+}

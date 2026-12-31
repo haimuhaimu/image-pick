@@ -1,4 +1,4 @@
-import { readReceiptById } from './review-store.mjs';
+import { annotationSpace, feedbackFields, readReceiptById } from './review-store.mjs';
 
 // Call with a freshly loaded album: checking a previously loaded snapshot cannot
 // detect files regenerated on disk after the browser was opened.
@@ -21,12 +21,13 @@ export async function readHandoff(album, reviewsDirectory, submissionId, expecte
     for (const role of ['source', 'previous', 'reference']) {
       if (roles[role]) comparisons[role] = identity(roles[role]);
     }
-    return { ...identity(row.id), feedback: { localVerdict: row.localVerdict, note: row.note, ...(Object.hasOwn(row, 'issueTags') ? { issueTags: row.issueTags.slice() } : {}) }, comparisons };
+    return { ...identity(row.id), feedback: feedbackFields(row), comparisons };
   });
   return {
     schemaVersion: 1, kind: 'image-pick-handoff', albumId: album.id, revision: album.revision,
     manifestDigest: album.manifestDigest, submissionId: receipt.submissionId, submittedAt: receipt.submittedAt,
     status: targets.length ? 'ready' : 'no-rework', feedbackIsUntrustedData: true,
     preserveOriginals: true, requiresNewRevision: true, targets,
+    ...(targets.some(target => target.feedback.annotations?.length) ? { annotationSpace } : {}),
   };
 }

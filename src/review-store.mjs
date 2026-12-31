@@ -4,6 +4,21 @@ import { dirname, basename, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { validId } from './manifest.mjs';
+import { cloneAnnotations } from '../web/annotations.mjs';
+
+export const annotationSpace = Object.freeze({
+  shape: 'ellipse', image: 'display-oriented', units: 'normalized-0-1',
+  origin: 'top-left', xAxis: 'right', yAxis: 'down',
+  box: Object.freeze(['left', 'top', 'right', 'bottom']),
+});
+
+// Project only feedback data from a validated row, never receipt metadata.
+export function feedbackFields(row) {
+  const fields = { localVerdict: row.localVerdict, note: row.note };
+  if (Object.hasOwn(row, 'issueTags')) fields.issueTags = row.issueTags.slice();
+  if (Object.hasOwn(row, 'annotations')) fields.annotations = cloneAnnotations(row.annotations);
+  return fields;
+}
 
 const MAX_RECEIPT = 8 * 1024 * 1024;
 const ISSUE_TAGS = ['composition', 'identity', 'color', 'details', 'text', 'other'];
@@ -44,6 +59,12 @@ function normalizeRequest(album, request) {
     if (Object.hasOwn(row, 'issueTags') || Object.hasOwn(row, 'issuesUpdatedAt')) {
       if (!Object.hasOwn(row, 'issueTags') || !Object.hasOwn(row, 'issuesUpdatedAt') || !Array.isArray(row.issueTags) || row.issueTags.length > ISSUE_TAGS.length || new Set(row.issueTags).size !== row.issueTags.length || !row.issueTags.every(tag => ISSUE_TAGS.includes(tag)) || !isTimestamp(row.issuesUpdatedAt)) fail('Invalid issue tags or update timestamp');
       normalized.issueTags = row.issueTags.slice(); normalized.issuesUpdatedAt = row.issuesUpdatedAt;
+    }
+    if (Object.hasOwn(row, 'annotations') || Object.hasOwn(row, 'annotationsUpdatedAt')) {
+      if (!Object.hasOwn(row, 'annotations') || !Object.hasOwn(row, 'annotationsUpdatedAt') || !isTimestamp(row.annotationsUpdatedAt)) fail('Invalid annotations or update timestamp');
+      try { normalized.annotations = cloneAnnotations(row.annotations); }
+      catch { fail('Invalid annotations'); }
+      normalized.annotationsUpdatedAt = row.annotationsUpdatedAt;
     }
     rows.set(row.id, normalized);
   }
@@ -187,10 +208,13 @@ export async function readFeedback(album, reviewsDirectory, sinceId = null) {
     changes = [];
     for (let i = 0; i < album.photos.length; i++) {
       const before = since.photos[i], after = receipt.photos[i];
-      const fields = row => ({ localVerdict: row.localVerdict, note: row.note, ...(Object.hasOwn(row, 'issueTags') ? { issueTags: row.issueTags } : {}) });
       const tagsChanged = !isDeepStrictEqual([...(before.issueTags ?? [])].sort(), [...(after.issueTags ?? [])].sort());
-      if (before.localVerdict !== after.localVerdict || before.note !== after.note || tagsChanged) changes.push({ id: after.id, before: fields(before), after: fields(after) });
+      const annotationsChanged = !isDeepStrictEqual(before.annotations ?? [], after.annotations ?? []);
+      if (before.localVerdict !== after.localVerdict || before.note !== after.note || tagsChanged || annotationsChanged) {
+        changes.push({ id: after.id, before: feedbackFields(before), after: feedbackFields(after) });
+      }
     }
   }
-  return { albumId: album.id, manifestDigest: album.manifestDigest, receipt, summary, changes };
+  const hasMarks = receipt?.photos.some(row => row.annotations?.length) || changes?.some(change => change.before.annotations?.length);
+  return { albumId: album.id, manifestDigest: album.manifestDigest, receipt, summary, changes, ...(hasMarks ? { annotationSpace } : {}) };
 }

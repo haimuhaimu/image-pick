@@ -8,31 +8,77 @@ import {saveReceipt,readFeedback,readReceiptById} from '../src/review-store.mjs'
 import {submission} from './fixtures.mjs';
 import {generateDemo} from '../scripts/demo.mjs';
 
+async function writeOrientedAlbum(page,directory) {
+  const encoded=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=320;canvas.height=160;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#f4eee1';ctx.fillRect(0,0,320,160);
+    ctx.fillStyle='#4a7980';ctx.fillRect(20,20,70,120);
+    ctx.fillStyle='#d48058';ctx.beginPath();ctx.arc(230,80,50,0,Math.PI*2);ctx.fill();
+    return canvas.toDataURL('image/jpeg',.9).split(',')[1];
+  });
+  const jpeg=Buffer.from(encoded,'base64'),bytes=new Map(),photos=[];
+  for(let orientation=1;orientation<=8;orientation++) {
+    // One EXIF SHORT orientation entry; the original encoded pixels stay 320x160.
+    const exif=Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000','hex');
+    exif.writeUInt16LE(orientation,28);
+    const id=`orientation-${orientation}`,file=`${id}.jpg`;
+    const image=Buffer.concat([jpeg.subarray(0,2),exif,jpeg.subarray(2)]);bytes.set(id,image);
+    await writeFile(join(directory,file),image);
+    photos.push({id,file,title:id,...(orientation!==1?{referenceId:'orientation-1'}:{}),focusBox:[.1,.1,.6,.6]});
+  }
+  const manifestPath=join(directory,'album.json'),reviewsDirectory=join(directory,'reviews');
+  await writeFile(manifestPath,JSON.stringify({schemaVersion:1,id:'oriented-images',revision:'1',title:'方向测试 · 合成几何图',photos}));
+  return {manifestPath,reviewsDirectory,bytes,photos};
+}
+
+test('EXIF 6 旋转图的圈选按显示方向提交归一化坐标，原图不变',async({page})=>{
+  const directory=await mkdtemp(join(tmpdir(),'image-pick-oriented-annotation-'));
+  let server;
+  try {
+    const {manifestPath,reviewsDirectory,bytes}=await writeOrientedAlbum(page,directory);
+    const loaded=await loadAlbum(manifestPath);
+    server=createAlbumServer({...loaded,reviewsDirectory});
+    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.locator('#overviewButton').click();
+    await page.locator('.grid-photo[data-photo-id="orientation-6"]').click();
+    const image=page.locator('#currentImage');
+    await expect.poll(()=>image.evaluate(img=>[img.naturalWidth,img.naturalHeight])).toEqual([160,320]);
+    await expect(page.locator('#annotateButton')).toBeEnabled();
+    await page.locator('#annotateButton').click();
+    const {x,y,width,height}=await image.boundingBox();
+    expect(width/height).toBeCloseTo(.5,2);
+    const box=[.2,.15,.7,.6],note='保留图形左侧的留白。';
+    await page.mouse.move(x+box[0]*width,y+box[1]*height);
+    await page.mouse.down();
+    await page.mouse.move(x+box[2]*width,y+box[3]*height,{steps:8});
+    await page.mouse.up();
+    await page.locator('#annotationList textarea').fill(note);
+    await page.locator('#submitButton').click();
+    await expect(page.locator('#submissionStatus')).toContainText('已提交');
+    const {receipt}=await readFeedback(loaded.album,reviewsDirectory);
+    const row=receipt.photos.find(photo=>photo.id==='orientation-6');
+    expect(row.annotations).toHaveLength(1);
+    expect(row.annotations[0].note).toBe(note);
+    expect(row.annotations[0].box).toHaveLength(4);
+    for(const [i,value] of row.annotations[0].box.entries()) {
+      const axis=i%2===0?width:height;
+      expect(Math.abs(value-box[i])*axis).toBeLessThanOrEqual(1);
+    }
+    expect(await readFile(join(directory,'orientation-6.jpg'))).toEqual(bytes.get('orientation-6'));
+  } finally {
+    if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+    await rm(directory,{recursive:true,force:true});
+  }
+});
+
 for(const narrow of [false,true])test(`oriented JPEGs keep decoded proportions and original evidence (${narrow?'narrow touch':'desktop'})`,async({browser},testInfo)=>{
   const directory=await mkdtemp(join(tmpdir(),'image-pick-orientation-'));
   const context=await browser.newContext(narrow?{viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark',reducedMotion:'reduce'}:{viewport:{width:1440,height:960}});
   const page=await context.newPage();let server;
   const activate=locator=>narrow?locator.tap():locator.click();
   try {
-    const encoded=await page.evaluate(()=>{
-      const canvas=document.createElement('canvas');canvas.width=320;canvas.height=160;
-      const ctx=canvas.getContext('2d');ctx.fillStyle='#f4eee1';ctx.fillRect(0,0,320,160);
-      ctx.fillStyle='#4a7980';ctx.fillRect(20,20,70,120);
-      ctx.fillStyle='#d48058';ctx.beginPath();ctx.arc(230,80,50,0,Math.PI*2);ctx.fill();
-      return canvas.toDataURL('image/jpeg',.9).split(',')[1];
-    });
-    const jpeg=Buffer.from(encoded,'base64'),bytes=new Map(),photos=[];
-    for(let orientation=1;orientation<=8;orientation++) {
-      // One EXIF SHORT orientation entry; the original encoded pixels stay 320x160.
-      const exif=Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000','hex');
-      exif.writeUInt16LE(orientation,28);
-      const id=`orientation-${orientation}`,file=`${id}.jpg`;
-      const image=Buffer.concat([jpeg.subarray(0,2),exif,jpeg.subarray(2)]);bytes.set(id,image);
-      await writeFile(join(directory,file),image);
-      photos.push({id,file,title:id,...(orientation!==1?{referenceId:'orientation-1'}:{}),focusBox:[.1,.1,.6,.6]});
-    }
-    const manifestPath=join(directory,'album.json'),reviewsDirectory=join(directory,'reviews');
-    await writeFile(manifestPath,JSON.stringify({schemaVersion:1,id:'oriented-images',revision:'1',title:'方向测试 · 合成几何图',photos}));
+    const {manifestPath,reviewsDirectory,bytes,photos}=await writeOrientedAlbum(page,directory);
     const loaded=await loadAlbum(manifestPath),originalDigest=loaded.album.manifestDigest;
     const payload=submission(loaded.album,'original-review');
     payload.photos[5].localVerdict='rework';payload.photos[5].note='Keep the original image and this submitted note';

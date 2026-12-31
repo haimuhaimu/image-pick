@@ -68,6 +68,8 @@ Open the printed local address, normally `http://127.0.0.1:4180`. Stop the serve
 
    > I have finished reviewing. Read the ImagePick receipt and summarize what to keep, rework, and reject.
 
+**Point to a specific fix:** choose **圈选标注** (`A`) under the current image. Drag around a detail or tap to place a small circle, then type what should change. Zoom in first if needed. Click a number to revisit it; redrawing keeps the comment. Each image supports six regions with up to 160 UTF-16 code units per comment. Marks are separate from image pixels. Only images explicitly marked **返修** (rework) and submitted appear as handoff targets.
+
 To continue a revision, click **交给 AI 继续** after submitting and paste the handoff into the same agent conversation. It pins the exact receipt and image digest. The agent must validate current file hashes before saving edits as a new version. Further feedback edits require another submission; historical receipts remain unchanged. This does not automatically start an agent or call a model.
 
 Run `npm run demo:handoff` for a separate synthetic source / previous / reference comparison demo with issue tags and the submitted-feedback handoff.

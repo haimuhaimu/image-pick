@@ -10,6 +10,8 @@ const web = new Map([
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
   ['/model.mjs', ['model.mjs', 'text/javascript; charset=utf-8']],
+  ['/annotations.mjs', ['annotations.mjs', 'text/javascript; charset=utf-8']],
+  ['/markup.mjs', ['markup.mjs', 'text/javascript; charset=utf-8']],
 ]);
 
 function reject(message, statusCode = 400) { throw Object.assign(new Error(message), { statusCode }); }
@@ -63,7 +65,7 @@ export function createAlbumServer({ album, images, reviewsDirectory, reviewConte
       const path = (req.url ?? '').split('?')[0];
       if (req.method === 'GET' && path === '/api/album') {
         const { receipt } = await readFeedback(album, reviewsDirectory);
-        return json(res, 200, { album, token, receipt, ...(reviewContext ? {reviewContext} : {}) });
+        return json(res, 200, { album, token, receipt, capabilities:{annotations:true}, ...(reviewContext ? {reviewContext} : {}) });
       }
       if (req.method === 'POST' && path === '/api/feedback') {
         if ((req.headers['x-image-pick-context'] ?? null)!==(reviewContext?.contextDigest ?? null)) reject('复评范围已改变；请保留草稿并重新打开相册。',409);

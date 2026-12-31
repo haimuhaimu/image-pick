@@ -60,7 +60,15 @@
           <div id="emptyState" class="empty-state" hidden><h2>没有符合筛选的图片</h2><p>可以更换分组或标记条件。</p><button id="clearFilters">查看全部图片</button></div>
           <div id="fatalError" class="empty-state" role="alert" hidden><h2>相册暂时无法打开</h2><p id="fatalText"></p><button id="retryButton">重新连接</button></div>
         </div>
-        <div class="viewer-footer"><button id="previousButton" aria-label="上一张图片" disabled>← 上一张</button><span id="position" aria-live="polite">正在载入</span><button id="nextButton" aria-label="下一张图片" disabled>下一张 →</button></div>
+        <div class="viewer-footer">
+          <button id="previousButton" aria-label="上一张图片" disabled>← 上一张</button>
+          <span id="position" aria-live="polite">正在载入</span>
+          <button id="nextButton" aria-label="下一张图片" disabled>下一张 →</button>
+          <button id="annotateButton" type="button" aria-pressed="false" aria-keyshortcuts="A" disabled title="拖动圈选问题，按 A 开始或取消">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><ellipse cx="9" cy="10" rx="7.5" ry="6.5" stroke-dasharray="16 3 4 3"/><path d="M15 1v8M11 5h8"/></svg>
+            <span>圈选标注</span>
+          </button>
+        </div>
       </section>
 
       <aside class="review-panel" aria-label="选片和备注">
@@ -86,6 +94,11 @@
           </div>
           <div class="review-state"><span id="verdictText">本次未标记</span><button id="clearVerdict" class="text-button" hidden>撤销标记</button></div>
         </div>
+        <section id="annotationPanel" aria-label="局部标注" hidden>
+          <div class="annotation-heading"><h3>局部标注 <span id="annotationCount"></span></h3><button id="toggleMarks" type="button">隐藏标记</button></div>
+          <div id="annotationList"></div>
+          <div id="annotationHint"><span>仅「返修」图交给 AI</span><button id="markRework" type="button">标为返修</button></div>
+        </section>
         <div class="note-field">
           <div class="note-label"><label for="note">备注</label><span id="noteCount">0 / 4000</span></div>
           <textarea id="note" rows="4" aria-describedby="noteCount saveStatus" placeholder="喜欢哪里？哪些细节需要调整？" disabled></textarea>
@@ -102,7 +115,7 @@
         <div class="source-info"><span id="baselineLabel"></span><p>来源记录与本次评价分开保存。提交的是当前整组快照，未标记也会保留为空。不同标签页的提交是独立回执，不会自动合并。</p></div>
         <a id="downloadImage" class="download-link" href="#" download hidden>保存这张原图 ↗</a>
         <p id="downloadStatus" class="muted" role="status" hidden></p>
-        <details class="help"><summary>快捷键与保存说明</summary><p>← → 切换图片<br>滚轮缩放，放大后拖动<br>F 局部，0 完整，C 对比<br>1 精选，2 返修，3 淘汰<br>Esc 退出专注或对比<br><br>浏览器草稿并非提交回执。重要编辑请提交或导出；清除网站数据会删除浏览器草稿。局部按钮仅在图片含区域标注时可用。</p></details>
+        <details class="help"><summary>快捷键与保存说明</summary><p>← → 切换图片<br>滚轮缩放，放大后拖动<br>F 查看预设局部，0 完整，C 对比<br>A 圈选标注，拖动圈出范围或点一下画小圈。点编号可查看意见。<br>1 精选，2 返修，3 淘汰<br>Esc 取消圈选、退出专注或对比<br><br>圈选不会自动标为返修。浏览器草稿并非提交回执。重要编辑请提交或导出；清除网站数据会删除浏览器草稿。</p></details>
       </aside>
     </main>
 
