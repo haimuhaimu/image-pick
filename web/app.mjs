@@ -1,6 +1,6 @@
 import {draftKey,initialReviews,updateReview,readLocalState,makeLocalState,reviewStatus,filterPhotos,adjacentId,createSubmission,exportDraft,sameReviews,receiveExternalDraft,receiptMatchesSubmission,fitTransform,renderedCenter,issueLabels,importDraft,handoffRequest,comparisonOptions,MAX_DRAFT_IMPORT_BYTES,parseDraftFile} from './model.mjs';
 
-import {createMarkup} from './markup.mjs';
+import {createMarkup,place,alignLayer} from './markup.mjs';
 
 const $=id=>document.getElementById(id);
 const labels={selected:'精选',rework:'返修',reject:'淘汰',unreviewed:'未标记'};
@@ -269,7 +269,49 @@ function showHandoff() {
   $('handoffDialog').showModal();
 }
 
-function resetView() {zoom=1;pan=[0,0];faceMode=false;}
+// View-only: the old ellipse lives on its original image, never in this draft.
+let previousMarks=null, inspected=null;
+function setInspection(mark) {
+  inspected=mark;
+  if(lastCurrentView?.photoId===currentId)lastCurrentView.inspected=mark;
+  for(const [i,button] of [...$('regionButtons').children].entries()) {
+    button.setAttribute('aria-pressed',String(previousMarks[i]===mark));
+  }
+  $('regionNote').textContent=mark ? mark.note||'仅圈选，未写意见' : '点编号放大对照';
+  $('regionNote').scrollTop=0;
+  const layer=$('previousRegion');
+  layer.replaceChildren();
+  if(mark) {
+    const ring=document.createElement('div');
+    ring.className='annotation-ring';
+    place(ring,mark.box);
+    layer.append(ring);
+  } else layer.hidden=true;
+}
+function renderRegions(marks) {
+  if(previousMarks===marks)return;
+  previousMarks=marks;
+  $('regionReview').hidden=!marks?.length;
+  $('regionButtons').replaceChildren(...(marks??[]).map((mark,i)=>{
+    const button=document.createElement('button');
+    button.textContent=i+1;
+    button.setAttribute('aria-label','对照上版标注 '+(i+1));
+    button.onclick=()=>{
+      resetView();
+      setInspection(mark);
+      comparing=true;
+      comparisonRole='previous';
+      render();
+      $('stageArea').scrollIntoView({block:'nearest'});
+    };
+    return button;
+  }));
+  setInspection(null);
+}
+function resetView() {
+  zoom=1;pan=[0,0];faceMode=false;
+  if(inspected)setInspection(null);
+}
 function selectPhoto(id) {
   if (!album.photos.some(photo=>photo.id === id)) return;
   currentId=id;
@@ -283,6 +325,11 @@ function returnToCurrent() {
   const saved=lastCurrentView&&reviewContext.currentPhotoIds.includes(lastCurrentView.photoId)?lastCurrentView:null;
   if(saved){comparing=saved.comparing;comparisonRole=saved.comparisonRole;}
   selectPhoto(saved?.photoId??reviewContext.currentPhotoIds[0]);
+  if(saved?.inspected && previousMarks?.includes(saved.inspected)) {
+    setInspection(saved.inspected);
+    positionPhotos();
+  }
+  $('stageArea').scrollIntoView({block:'nearest'});
 }
 function navigate(delta) {
   const id=adjacentId(filtered(),currentId,delta);
@@ -302,8 +349,9 @@ function geometry(view) {
   const {width,height}=displaySize(view);
   const vw=view.element.clientWidth,vh=view.element.clientHeight,fit=Math.min(vw/width,vh/height);
   let baseZoom=1,anchor=[.5,.5];
-  if (faceMode && photo.faceBox && fit>0) {
-    const [left,top,right,bottom]=photo.faceBox;
+  const box=inspected?.box??(faceMode?photo.faceBox:null);
+  if (box && fit>0) {
+    const [left,top,right,bottom]=box;
     anchor=[(left+right)/2,(top+bottom)/2];
     baseZoom=clamp(Math.min(vw/((right-left)*width*1.6),vh/((bottom-top)*height*1.6))/fit,1,8);
   }
@@ -325,6 +373,9 @@ function positionPhotos() {
   $('zoomOut').disabled=!transform || transform.zoom<=1;
   $('zoomIn').disabled=!transform || transform.zoom>=8;
   $('faceButton').setAttribute('aria-pressed',String(faceMode));
+  const previousImage=$('referenceImage');
+  $('previousRegion').hidden=!inspected || previousImage.hidden;
+  if(inspected)alignLayer($('previousRegion'),previousImage);
   markup.position();
 }
 
@@ -341,6 +392,8 @@ function loadImage(view,photo) {
   if(!photo) return;
   const message=view.element.querySelector('.image-message');
   if(view.image.dataset.photoId === photo.id && view.image.complete && view.image.naturalWidth) {
+    // Decoding may have finished while the comparison pane was closed.
+    view.image.hidden=false;
     message.hidden=true;
     return;
   }
@@ -408,6 +461,7 @@ function renderReview(updateNote=true) {
 function renderContext() {
   const photo=current(),entry=historical(currentId),result=reviewContext?.results.find(item=>item.photoId===currentId);
   $('revisionCard').hidden=!result;
+  renderRegions(result&&canReview(currentId)?historical(result.previousPhotoId).feedback.annotations:null);
   if(result) {
     const previous=historical(result.previousPhotoId),previousPhoto=album.photos.find(p=>p.id===previous.photoId);
     $('previousFeedbackTitle').textContent=`上次意见 · ${previousPhoto.code} · ${labels[previous.feedback.localVerdict]}`;
@@ -415,7 +469,11 @@ function renderContext() {
     $('previousFeedback').textContent=[previous.feedback.note,...regions].filter(Boolean).join('\n')||'当时没有填写文字意见。';
     $('previousIssues').textContent=(previous.feedback.issueTags??[]).map(tag=>issueLabels[tag]).join(' · ');
     $('revisionSummary').textContent=result.summary;
-    $('viewPrevious').onclick=()=>{scope='history';status='all';selectPhoto(result.previousPhotoId);};
+    $('viewPrevious').onclick=()=>{
+      scope='history';status='all';
+      selectPhoto(result.previousPhotoId);
+      $('stageArea').scrollIntoView({block:'nearest'});
+    };
   }
   $('historyCard').hidden=!reviewContext||!photo||canReview(currentId);
   if(reviewContext&&photo&&!canReview(currentId)) {
@@ -508,8 +566,8 @@ function render() {
   $('comparisonRole').value=comparisonRole;
   $('comparisonRole').hidden=!comparing || options.length<2;
   if(!reference) comparing=false;
-  // Browsing a read-only version must not replace the current review position or comparison.
-  if(reviewContext&&photo&&canReview(photo.id))lastCurrentView={photoId:photo.id,comparing,comparisonRole};
+  // Browsing a read-only image must not replace this round's comparison.
+  if(reviewContext&&photo&&canReview(photo.id))lastCurrentView={photoId:photo.id,comparing,comparisonRole,inspected};
   $('compareButton').disabled=!reference;
   $('compareButton').title=reference ? '与该图片对应的参照同时查看' : '这张图片没有指定参照';
   $('compareButton').setAttribute('aria-pressed',String(comparing));
@@ -531,6 +589,7 @@ function render() {
 
 function toggleCompare(value=!comparing) {
   if(!current() || !comparisonOptions(current()).length) return;
+  if(!value && inspected)resetView();
   comparing=value;render();
 }
 function toggleFocus() {
@@ -547,7 +606,7 @@ $('singleButton').onclick=()=>toggleCompare(false);
 $('compareButton').onclick=()=>toggleCompare();
 $('comparisonRole').onchange=()=>{comparisonRole=$('comparisonRole').value;resetView();render();};
 $('fitButton').onclick=()=>{resetView();positionPhotos();};
-$('faceButton').onclick=()=>{if(!current()?.faceBox)return;faceMode=true;zoom=1;pan=[0,0];positionPhotos();};
+$('faceButton').onclick=()=>{if(!current()?.faceBox)return;resetView();faceMode=true;positionPhotos();};
 $('zoomIn').onclick=()=>zoomBy(1.3);
 $('zoomOut').onclick=()=>zoomBy(1/1.3);
 $('focusButton').onclick=toggleFocus;

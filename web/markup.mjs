@@ -1,10 +1,14 @@
 import {MAX_ANNOTATIONS,MAX_ANNOTATION_NOTE} from './annotations.mjs';
 
-function place(element,[left,top,right,bottom]) {
+export function place(element,[left,top,right,bottom]) {
   Object.assign(element.style,{
     left:left*100+'%',top:top*100+'%',
     width:(right-left)*100+'%',height:(bottom-top)*100+'%',
   });
+}
+
+export function alignLayer(layer,image) {
+  Object.assign(layer.style,{width:image.style.width,height:image.style.height,transform:image.style.transform});
 }
 
 // The overlay lives in the same coordinate system as the decoded <img>.
@@ -38,7 +42,7 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
     const ready=Boolean(photoId && image.dataset.photoId===photoId && !image.hidden && image.complete && image.naturalWidth);
     layer.hidden=!ready || hidden;
     toggle.disabled=!ready || !editable || (drawing===null && marks.length>=MAX_ANNOTATIONS);
-    Object.assign(layer.style,{width:image.style.width,height:image.style.height,transform:image.style.transform});
+    alignLayer(layer,image);
   }
 
   function highlight(index) {
@@ -67,6 +71,7 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
     $('currentCaption').textContent=index===null ? (photoId?'当前 / '+photoId:'')
       : (index===-1?'拖动圈出要改的地方':'拖动重画第 '+(index+1)+' 处，保留意见')+' · 点一下可画小圈';
     if(index!==null) {
+      highlight(index);
       showMarks(true);
       viewport.scrollIntoView({block:'nearest'});
     }
@@ -74,6 +79,7 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
   }
 
   function select(index,fromImage=false) {
+    if(drawing!==null) mode(null);
     showMarks(true);
     const ring=layer.children[index], row=list.children[index];
     if(!fromImage) {
@@ -132,7 +138,11 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
     input.setAttribute('aria-label','标注 '+(index+1)+' 的修改意见');
     input.placeholder='这里想怎么改？';
     input.value=mark.note;
-    input.onfocus=()=>{highlight(index);showMarks(true);};
+    input.onfocus=()=>{
+      if(drawing!==null) mode(null);
+      highlight(index);
+      showMarks(true);
+    };
     function updateCount(){count.textContent=input.value.length+' / '+MAX_ANNOTATION_NOTE;}
     updateCount();
     input.oninput=()=>{

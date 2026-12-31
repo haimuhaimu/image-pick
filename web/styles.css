@@ -54,7 +54,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
 /* Annotation geometry is relative to the image, never the grey letterbox. */
 #annotateButton { display:flex; align-items:center; gap:5px; color:var(--selected-text); background:var(--selected-bg); font-weight:600; }
 #annotateButton[aria-pressed="true"] { color:var(--surface); background:var(--accent); }
-.album.focus #annotateButton,.album.focus .annotation-layer,.album.focus #annotationPanel { display:none; }
+.album.focus #annotateButton,.album.focus .annotation-layer,.album.focus #annotationPanel,.album.focus #regionReview { display:none; }
 .image-viewport.annotating { cursor:crosshair; touch-action:none; }
 .photo-pane:has(.annotating) figcaption { color:var(--selected-text); font-weight:600; }
 .annotation-layer { position:absolute; inset:0 auto auto 0; pointer-events:none; }
@@ -64,6 +64,28 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
 }
 .annotation-ring.preview { border-style:dashed; background:#ff461320; }
 .annotation-ring.active { border-width:3px; }
+.stage-area:has(#regionReview:not([hidden])) { display:flex; flex-direction:column; }
+.stage-area:has(#regionReview:not([hidden])) .photo-panes { flex:1; min-height:0; }
+#regionReview,.region-choices,#regionButtons { display:flex; align-items:center; gap:6px; }
+#regionReview {
+  flex-wrap:wrap; padding:6px 12px; gap:6px 14px;
+  font-size:13px; border-top:1px solid var(--line); background:var(--panel);
+}
+.region-choices { gap:10px; font-size:12px; }
+#regionButtons button {
+  min-height:34px; min-width:34px; padding:0; font-weight:600;
+  border-radius:50%; background:var(--surface); border-color:var(--line);
+}
+#regionButtons button:hover { border-color:var(--accent); }
+#regionButtons button[aria-pressed=true] { color:white; background:#b63314; border-color:transparent; }
+#regionNote { flex:1 1 130px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; max-height:3em; overflow-y:auto; }
+#regionReview:not(:has([aria-pressed=true])) #regionNote { font-size:12px; color:var(--muted); }
+@media(max-width:767px) {
+  #regionReview { padding:6px 9px; }
+  #regionReview:has([aria-pressed=true]) #regionNote { flex-basis:100%; }
+  #regionButtons { gap:3px; }
+  #regionButtons button { min-width:36px; min-height:36px; }
+}
 .annotation-pin {
   position:absolute; left:13%; top:13%; margin:-12px 0 0 -12px;
   border-radius:50%; width:24px; height:24px; min-height:0;
@@ -72,7 +94,6 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
   pointer-events:auto; box-shadow:0 1px 5px #18110d44;
 }
 .annotation-pin:hover:not(:disabled),.active .annotation-pin { background:#932709; }
-.annotating .annotation-pin { pointer-events:none; }
 #annotationPanel { margin-bottom:18px; }
 .annotation-heading,.annotation-row>div,#annotationHint { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .annotation-heading h3 { color:var(--ink); font-size:14px; font-weight:600; margin:0; }

@@ -67,6 +67,40 @@ async function circleArea(page,box) {
   await page.mouse.up();
 }
 
+test('switching to another comment disarms redraw before the next image gesture',async({page})=>{
+  await ready(page);
+  const notes=page.locator('#annotationList textarea');
+  await circleArea(page,[.2,.3,.4,.4]);
+  await notes.first().fill('first');
+  await circleArea(page,[.65,.7,.8,.85]);
+  await notes.last().fill('second');
+  const before=(await exported(page)).photos[0];
+  const redraw=page.getByRole('button',{name:'重画标注 1'});
+  const viewport=page.locator('#currentViewport');
+  for(const destination of [page.getByRole('button',{name:'标注 2',exact:true}),notes.last()]) {
+    await redraw.click();
+    await destination.click();
+    await viewport.click();
+    expect((await exported(page)).photos[0]).toEqual(before);
+    await expect(page.locator('#annotateButton')).toHaveAttribute('aria-pressed','false');
+  }
+  await redraw.click();
+  // Click the visible number itself: a disabled hit target would pass the
+  // pointer through to the image, silently moving the wrong mark.
+  const pin=await page.getByRole('button',{name:'查看标注 2'}).boundingBox();
+  await page.mouse.click(pin.x+pin.width/2,pin.y+pin.height/2);
+  expect((await exported(page)).photos[0]).toEqual(before);
+  await expect(page.locator('.annotation-row.active textarea')).toHaveValue('second');
+  await redraw.click();
+  await expect(page.locator('.annotation-row.active textarea')).toHaveValue('first');
+  await viewport.click();
+  await page.reload();
+  await expect(notes.first()).toHaveValue('first');
+  const after=(await exported(page)).photos[0];
+  expect(after.annotations[0].box).not.toEqual(before.annotations[0].box);
+  expect(after.annotations[1]).toEqual(before.annotations[1]);
+});
+
 test('圈选 keeps each comment on its own pixels, photo and exact submitted version',async({page,request})=>{
   await ready(page);
   const image=page.locator('#currentImage'), rings=page.locator('#currentViewport .annotation-ring');

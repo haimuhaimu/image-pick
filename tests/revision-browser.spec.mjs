@@ -92,6 +92,102 @@ async function addSecondCurrentPhoto({currentFirst=false,annotations}={}) {
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});base=`http://127.0.0.1:${server.address().port}`;
 }
 
+test('narrow re-review locates the old mark on both versions without copying it into this draft',async({browser})=>{
+  await addSecondCurrentPhoto({annotations:[
+    {box:[.12,.2,.28,.3],note:'左上留白'}, {box:[.65,.75,.85,.85],note:'右下阴影'},
+  ]});
+  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  try {
+    const page=await ctx.newPage();
+    await page.goto(base);
+    await page.locator('#filmstrip [data-photo-id="second-new-photo"]').tap();
+    await page.locator('#note').fill('本轮独立意见');
+    await page.locator('#comparisonRole').selectOption('reference');
+    const viewer=page.locator('.viewer');
+    const choose=i=>viewer.getByRole('button',{name:'对照上版标注 '+i,exact:true});
+    await expect(choose(1)).toBeVisible();
+    for(const [index,x,y,note] of [[1,.2,.25,'左上留白'],[2,.75,.8,'右下阴影']]) {
+      await choose(index).tap();
+      await expect(choose(index)).toHaveAttribute('aria-pressed','true');
+      await expect(viewer.getByText(note,{exact:true})).toBeInViewport();
+      await expect(page.locator('#referenceImage')).toHaveAttribute('data-photo-id','photo-2');
+      await expect(page.locator('#referenceViewport .annotation-ring')).toBeInViewport();
+      await expect(page.locator('#currentViewport .annotation-ring')).toHaveCount(0);
+      for(const id of ['current','reference']) {
+        const view=await page.locator('#'+id+'Viewport').boundingBox();
+        const img=await page.locator('#'+id+'Image').boundingBox();
+        expect(img.width).toBeGreaterThan(view.width*2);
+        const px=img.x+img.width*x,py=img.y+img.height*y;
+        expect(Math.abs(px-view.x-view.width/2)).toBeLessThan(view.width*.2);
+        expect(Math.abs(py-view.y-view.height/2)).toBeLessThan(view.height*.25);
+        expect(py).toBeGreaterThan(0);
+        expect(py).toBeLessThan(844);
+      }
+    }
+    await page.locator('#fitButton').tap();
+    await expect(page.locator('#referenceViewport .annotation-ring')).not.toBeVisible();
+    await expect(page.locator('#zoomValue')).toHaveText('1×');
+    await choose(2).tap();
+    await page.locator('#viewPrevious').tap();
+    await expect(page.locator('#currentImage')).toBeInViewport();
+    await expect(page.locator('#currentViewport')).toBeInViewport({ratio:.95});
+    await expect(page.locator('#currentViewport .annotation-ring')).toHaveCount(2);
+    await page.locator('#returnCurrent').tap();
+    await expect(choose(2)).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('#referenceViewport .annotation-ring')).toBeInViewport();
+    await expect(page.locator('#currentImage')).toBeInViewport();
+    await page.locator('#comparisonRole').selectOption('reference');
+    await expect(page.locator('#referenceViewport .annotation-ring')).not.toBeVisible();
+    await expect(page.locator('#note')).toHaveValue('本轮独立意见');
+    await page.locator('#submitButton').tap();
+    await expect(page.locator('#submissionStatus')).toContainText('已提交');
+    const {receipt}=await readFeedback(loaded.album,f.reviews);
+    for(const row of receipt.photos)expect(row.annotations??[]).toEqual([]);
+    await page.locator('#filmstrip [data-photo-id="new-photo"]').tap();
+    await expect(choose(1)).toHaveCount(0);
+  }finally{await ctx.close();}
+});
+
+test('focus mode hides inspection controls with the overlay and restores the chosen mark on exit',async({page})=>{
+  await addSecondCurrentPhoto({annotations:[{box:[.2,.3,.4,.5],note:'left'}]});
+  await page.goto(base);
+  await page.locator('#filmstrip [data-photo-id="second-new-photo"]').click();
+  const button=page.getByRole('button',{name:'对照上版标注 1'});
+  const ring=page.locator('#referenceViewport .annotation-ring');
+  await button.click();
+  await expect(ring).toBeInViewport();
+  await page.locator('#focusButton').click();
+  await expect(ring).toBeHidden();
+  await expect(page.locator('#regionReview')).toBeHidden();
+  await page.locator('#focusButton').click();
+  await expect(button).toHaveAttribute('aria-pressed','true');
+  await expect(ring).toBeInViewport();
+});
+
+test('returning to a mark shows the previous image even if it finished loading in history',async({page})=>{
+  await addSecondCurrentPhoto({annotations:[{box:[.2,.3,.4,.5],note:'left'}]});
+  await page.goto(base);
+  await page.locator('#singleButton').click();
+  const gate=Promise.withResolvers();
+  const previous=page.locator('#referenceImage');
+  await page.route(url=>url.pathname==='/images/photo-2',async route=>{
+    await gate.promise;
+    await route.continue();
+  });
+  try {
+    await page.locator('#filmstrip [data-photo-id="second-new-photo"]').click();
+    await page.getByRole('button',{name:'对照上版标注 1'}).click();
+    await expect(page.locator('#referenceViewport .image-message')).toBeVisible();
+    await page.locator('#viewPrevious').click();
+    await expect(page.locator('#referencePane')).toBeHidden();
+  } finally { gate.resolve(); }
+  await previous.evaluate(img=>img.decode());
+  await page.locator('#returnCurrent').click();
+  await expect(previous).toHaveAttribute('data-photo-id','photo-2');
+  await expect(previous).toBeVisible();
+  await expect(page.locator('#referenceViewport .annotation-ring')).toBeInViewport();
+});
+
 test('上一版的圈选只读，切回和提交本轮均不继承或改写历史圈选',async({page})=>{
   const note='只修左上角的亮斑。';
   await addSecondCurrentPhoto({annotations:[{box:[.2,.25,.5,.6],note}]});
