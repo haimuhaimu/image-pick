@@ -66,6 +66,41 @@ async function launch(t, f) {
   return { ...bootstrap, url, run, handoff, post };
 }
 
+test('annotation modules are served only at their allowlisted browser URLs', async t => {
+  const server = await launch(t,await fixture(t,1));
+  for (const file of ['annotations.mjs','markup.mjs']) {
+    const module = await fetch(`${server.url}/${file}`);
+    assert.equal(module.status,200);
+    assert.match(module.headers.get('content-type'),/javascript/);
+    assert.equal((await fetch(`${server.url}/web/${file}`)).status,404);
+  }
+});
+
+test('CLI describes oriented annotation boxes and hands off marks only on explicit rework targets', async t => {
+  const server = await launch(t,await fixture(t));
+  const request = submission(server.album,'marked');
+  for (const [i,localVerdict] of ['rework','selected','reject',null].entries()) {
+    Object.assign(request.photos[i],{localVerdict,annotations:[{box:[0,.25,.5,1],note:i?'excluded':'<b>literal</b>'}],annotationsUpdatedAt:null});
+  }
+  const receipt = await server.post(request);
+  const handoff = await server.handoff(receipt);
+  assert.deepEqual(handoff.targets.map(target=>target.feedback),[
+    {localVerdict:'rework',note:'',annotations:[{box:[0,.25,.5,1],note:'<b>literal</b>'}]},
+  ]);
+  assert.equal(JSON.stringify(handoff).includes('excluded'),false);
+  const space = {shape:'ellipse',image:'display-oriented',units:'normalized-0-1',origin:'top-left',
+    xAxis:'right',yAxis:'down',box:['left','top','right','bottom']};
+  assert.deepEqual(handoff.annotationSpace,space);
+  const feedback = await server.run('feedback');
+  assert.deepEqual(feedback.annotationSpace,space);
+  assert.deepEqual(feedback.receipt.photos[3].annotations,[{box:[0,.25,.5,1],note:'excluded'}]);
+  request.photos[0].localVerdict = null;
+  const noRework = await server.handoff(await server.post({...request,submissionId:'no-rework'}));
+  assert.equal(noRework.status,'no-rework');
+  assert.deepEqual(noRework.targets,[]);
+  assert.equal(Object.hasOwn(noRework,'annotationSpace'),false);
+});
+
 test('HTTP submissions R1 and R2 remain exact CLI handoffs across a separate unreviewed revision', async t => {
   const f = await fixture(t);
   f.source.photos[0].comparisons = { source: 'photo-2', previous: 'photo-3', reference: 'photo-4' };

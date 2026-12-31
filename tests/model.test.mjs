@@ -164,6 +164,112 @@ test('issue tags are independent, survive retry/export and cannot mutate a froze
   for (const issueTags of [['unknown'],['identity','identity'],'identity']) assert.throws(()=>updateReview(initial,'candidate',{issueTags},early));
 });
 
+test('annotations copy nested boxes, preserve unrelated feedback and timestamp real edits only', () => {
+  const initial = initialReviews(album);
+  const annotations = [{ box:[0,.25,1,.75], note:'' }];
+  const marked = updateReview(initial,'candidate',{annotations},early);
+  annotations[0].box[0] = .2;
+  annotations[0].note = 'edited outside';
+  assert.deepEqual(marked[0],{...initial[0],annotations:[{box:[0,.25,1,.75],note:''}],annotationsUpdatedAt:early});
+  assert.deepEqual(updateReview(marked,'candidate',{annotations:[{note:'',box:[0,.25,1,.75]}]},later),marked);
+  assert.deepEqual(updateReview(initial,'candidate',{annotations:[]},later),initial);
+  const noted = updateReview(marked,'candidate',{note:'whole photo',issueTags:['details']},later);
+  assert.equal(noted[0].annotationsUpdatedAt,early);
+  assert.equal(noted[0].localVerdict,null);
+  assert.deepEqual(noted[0].annotations,marked[0].annotations);
+});
+
+test('annotation-only edits survive export, import and restart separately from an immutable pending receipt', () => {
+  const blank = initialReviews(album);
+  const marked = updateReview(blank,'candidate',{annotations:[{box:[0,0,.5,1],note:'left'}]},early);
+  const pending = createSubmission(album,marked,'marked');
+  const backup = exportDraft(album,marked);
+  const changed = updateReview(marked,'candidate',{annotations:[{box:[0,0,.5,1],note:'left edge'}]},early);
+  const receipt = {...pending,submittedAt:later,projectRegistryModified:false};
+  assert.equal(receiveExternalDraft(marked,changed).conflict,true);
+  assert.equal(handoffRequest(album,changed,receipt),null);
+  assert.equal(sameReviews(marked,[{...marked[0],annotationsUpdatedAt:later},marked[1]]),false);
+  assert.deepEqual(initialReviews(album,receipt),marked);
+  const cleared = updateReview(changed,'candidate',{annotations:[]},later);
+  assert.deepEqual(cleared[0],{...blank[0],annotations:[],annotationsUpdatedAt:later});
+  assert.equal(importDraft(album,cleared,backup).skipped,1);
+  assert.deepEqual(importDraft(album,blank,backup).photos,marked);
+  const loaded = readLocalState(JSON.stringify(makeLocalState(album,changed,pending)),album);
+  marked[0].annotations[0].box[0] = .1;
+  assert.deepEqual(backup.photos[0].annotations,[{box:[0,0,.5,1],note:'left'}]);
+  assert.deepEqual(loaded.photos,changed);
+  assert.deepEqual(loaded.pendingSubmission,pending);
+  assert.equal(pending.photos[0].annotations[0].box[0],0);
+  const frozen = loaded.pendingSubmission.photos[0].annotations;
+  assert.throws(()=>{frozen[0].box[0]=.2;});
+  assert.throws(()=>{frozen[0].note='changed';});
+  assert.throws(()=>frozen.pop());
+});
+
+test('invalid annotations and incomplete timestamp pairs are rejected without truncation or partial import', () => {
+  const blank = initialReviews(album);
+  const mark = {box:[0,0,1,1],note:'圈'.repeat(160)};
+  for (const annotations of [null,{},Array(7).fill(mark),[null],Array(1),[{box:mark.box}],
+    [{...mark,note:3}],[{...mark,note:mark.note+'!'}],[{...mark,file:'unrelated'}],
+    ...[[0,0,1],[0,0,1,1,1],[-.1,0,1,1],[0,0,1,1.1],[0,.1,1,.1],[.5,0,.4,1],
+      [0,0,'1',1],[0,0,1,Infinity],[NaN,0,1,1],[,0,1,1]].map(box=>[{...mark,box}])]) {
+    assert.throws(()=>updateReview(blank,'candidate',{annotations},early));
+  }
+  const valid = updateReview(blank,'candidate',{annotations:Array(6).fill(mark)},early);
+  assert.deepEqual(valid[0].annotations,Array(6).fill(mark));
+  for (const fields of [{annotations:[]},{annotationsUpdatedAt:null},{annotations:[mark],annotationsUpdatedAt:'2026-02-30T00:00:00Z'},
+    {annotations:[{...mark,box:[0,.5,1,.4]}],annotationsUpdatedAt:null}]) {
+    const data = exportDraft(album,valid);
+    Object.assign(data.photos[1],fields);
+    assert.throws(()=>importDraft(album,blank,data));
+    assert.equal(readLocalState(JSON.stringify(data),album),null);
+  }
+});
+
+test('annotated local drafts and pending retries cannot be mistaken for plain version-one drafts', () => {
+  const plain = initialReviews(album);
+  const marked = updateReview(plain,'candidate',{annotations:[{box:[0,0,.5,.5],note:'left'}]},early);
+  const cleared = updateReview(marked,'candidate',{annotations:[]},later);
+  const pending = createSubmission(album,marked,'retry');
+  const legacy = makeLocalState(album,plain);
+  assert.equal(legacy.schemaVersion,1);
+  assert.deepEqual(readLocalState(JSON.stringify(legacy),album).photos,plain);
+  for (const state of [makeLocalState(album,marked),makeLocalState(album,cleared),makeLocalState(album,plain,pending)]) {
+    // A v1-only reader ignores unknown row fields when given a v1 envelope.
+    assert.notEqual(state.schemaVersion,1);
+    assert.deepEqual(readLocalState(JSON.stringify(state),album),state);
+    assert.equal(readLocalState(JSON.stringify({...state,schemaVersion:99}),album),null);
+    assert.equal(readLocalState(JSON.stringify({...state,albumId:'another'}),album),null);
+  }
+  assert.equal(pending.schemaVersion,1);
+});
+
+test('full local backups restore marked drafts without importing pending submissions', () => {
+  const blank = initialReviews(album);
+  const marked = updateReview(blank,'candidate',{annotations:[{box:[0,0,.5,.5],note:'left'}]},early);
+  const pending = createSubmission(album,marked,'retry');
+  const cleared = updateReview(marked,'candidate',{annotations:[]},later);
+  for (const state of [makeLocalState(album,marked),makeLocalState(album,cleared,pending),makeLocalState(album,blank,pending)]) {
+    const backup = parseDraftFile(new TextEncoder().encode(JSON.stringify(state,null,2)));
+    const result = importDraft(album,blank,backup);
+    assert.deepEqual(result.photos,state.photos);
+    assert.equal(Object.hasOwn(result,'pendingSubmission'),false);
+    assert.deepEqual(importDraft(album,marked,backup).photos,marked);
+    assert.throws(()=>importDraft(album,blank,{...backup,albumId:'another'}));
+    assert.throws(()=>importDraft(album,blank,{...backup,pendingSubmission:{...pending,albumId:'another'}}));
+    assert.throws(()=>importDraft(album,blank,{...backup,pendingSubmission:false}));
+  }
+  assert.throws(()=>importDraft(album,blank,{...exportDraft(album,marked),schemaVersion:2}));
+});
+
+test('an explicit clear without a known time still prevents restoring stale annotations', () => {
+  const blank = initialReviews(album);
+  const cleared = [{...blank[0],annotations:[],annotationsUpdatedAt:null},blank[1]];
+  const old = updateReview(blank,'candidate',{annotations:[{box:[0,0,.5,1],note:'stale'}]},early);
+  assert.deepEqual(importDraft(album,blank,exportDraft(album,cleared)).photos,cleared);
+  assert.deepEqual(importDraft(album,cleared,exportDraft(album,old)).photos,cleared);
+});
+
 test('imports fill untouched rows only and never turn imported receipt data into acknowledgment', () => {
   const empty = initialReviews(album);
   const touched = updateReview(updateReview(empty,'candidate',{note:'clear me'},early),'candidate',{note:''},later);
@@ -203,7 +309,8 @@ test('comparison choices use named roles while preserving legacy reference IDs',
 
 test('maximum-size exported drafts can be recovered without lossy UTF-8 decoding', () => {
   const large={...album,photos:Array.from({length:500},(_,i)=>({...album.photos[0],id:`image-${i}`}))};
-  const rows=initialReviews(large).map(row=>({...row,note:'\u0000'.repeat(4000),noteUpdatedAt:early}));
+  const rows=initialReviews(large).map(row=>({...row,note:'\u0000'.repeat(4000),noteUpdatedAt:early,
+    annotations:Array(6).fill({box:[0,0,1,1],note:'\u0000'.repeat(160)}),annotationsUpdatedAt:early}));
   const bytes=new TextEncoder().encode(JSON.stringify(exportDraft(large,rows),null,2));
   assert.ok(bytes.byteLength>4*1024*1024);
   assert.deepEqual(importDraft(large,initialReviews(large),parseDraftFile(bytes)).photos,rows);

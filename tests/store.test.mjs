@@ -56,6 +56,70 @@ test('tags survive receipts and retries independently of verdicts and produce se
   await assert.rejects(saveReceipt(album, request, f.reviews), { statusCode: 409 });
 });
 
+test('annotation deltas track ordered regions and text but not timestamps; retry identity includes both', async t => {
+  const f = await fixture(t,1); const { album } = await loadAlbum(f.manifest);
+  await saveReceipt(album,submission(album,'legacy'),f.reviews);
+  const request = submission(album,'marked');
+  const marks = [{box:[0,.1,.5,1],note:'left'},{box:[.5,.1,1,1],note:''}];
+  Object.assign(request.photos[0],{annotations:structuredClone(marks),annotationsUpdatedAt:null});
+  const receipt = await saveReceipt(album,request,f.reviews);
+  assert.deepEqual(receipt.photos[0].annotations,marks);
+  assert.deepEqual(await saveReceipt(album,request,f.reviews),receipt);
+  const legacy = {localVerdict:null,note:''};
+  assert.deepEqual((await readFeedback(album,f.reviews,'legacy')).changes,[
+    {id:'photo-1',before:legacy,after:{...legacy,annotations:marks}},
+  ]);
+  const row = request.photos[0];
+  row.annotationsUpdatedAt = '2026-12-31T10:00:00Z';
+  await assert.rejects(saveReceipt(album,request,f.reviews),{statusCode:409});
+  request.submissionId = 'time';
+  await saveReceipt(album,request,f.reviews);
+  assert.deepEqual((await readFeedback(album,f.reviews,'marked')).changes,[]);
+  row.annotations[0].box[0] = .2;
+  assert.equal(receipt.photos[0].annotations[0].box[0],0);
+  await assert.rejects(saveReceipt(album,request,f.reviews),{statusCode:409});
+  request.submissionId = 'moved';
+  await saveReceipt(album,request,f.reviews);
+  assert.equal((await readFeedback(album,f.reviews,'time')).changes[0].after.annotations[0].box[0],.2);
+  row.annotations[0].note = 'left edge';
+  request.submissionId = 'edited';
+  await saveReceipt(album,request,f.reviews);
+  assert.equal((await readFeedback(album,f.reviews,'moved')).changes[0].after.annotations[0].note,'left edge');
+  row.annotations.reverse();
+  request.submissionId = 'reordered';
+  await saveReceipt(album,request,f.reviews);
+  assert.equal((await readFeedback(album,f.reviews,'edited')).changes[0].after.annotations[0].note,'');
+  row.annotations = [];
+  request.submissionId = 'cleared';
+  await saveReceipt(album,request,f.reviews);
+  const cleared = await readFeedback(album,f.reviews,'marked');
+  assert.deepEqual(cleared.changes[0].after.annotations,[]);
+  assert.deepEqual(cleared.changes[0].before.annotations,marks);
+  assert.equal(cleared.annotationSpace.shape,'ellipse');
+  const unchanged = await readFeedback(album,f.reviews,'legacy');
+  assert.deepEqual(unchanged.changes,[]);
+  assert.equal(Object.hasOwn(unchanged,'annotationSpace'),false);
+});
+
+test('invalid annotations fail before creating evidence and invalid disk edits fail closed', async t => {
+  const f = await fixture(t,1); const { album } = await loadAlbum(f.manifest);
+  const mark = {box:[0,0,1,1],note:''};
+  for (const fields of [{annotations:[mark]},{annotationsUpdatedAt:null},{annotations:[mark],annotationsUpdatedAt:'not a date'},
+    ...[Array(7).fill(mark),[{...mark,note:'x'.repeat(161)}],[{...mark,box:[0,0,0,1]}],[{...mark,box:[0,-1,1,1]}],
+      [{...mark,box:[0,0,Infinity,1]}],[{...mark,other:1}]].map(annotations=>({annotations,annotationsUpdatedAt:null}))]) {
+    const req = submission(album);
+    Object.assign(req.photos[0],fields);
+    await assert.rejects(saveReceipt(album,req,f.reviews),{statusCode:400});
+  }
+  await assert.rejects(stat(f.reviews),{code:'ENOENT'});
+  const req = submission(album);
+  Object.assign(req.photos[0],{annotations:[mark],annotationsUpdatedAt:null});
+  const receipt = await saveReceipt(album,req,f.reviews);
+  receipt.photos[0].annotations[0].box[0] = 1;
+  await writeFile((await files(f.reviews))[0],JSON.stringify(receipt));
+  await assert.rejects(readFeedback(album,f.reviews),{statusCode:500});
+});
+
 test('rejects malformed or incomplete tag fields before recording feedback', async (t) => {
   const f = await fixture(t, 1); const { album } = await loadAlbum(f.manifest);
   for (const fields of [{ issueTags: ['identity'] }, { issuesUpdatedAt: null }, { issueTags: 'identity', issuesUpdatedAt: null }, { issueTags: ['execute'], issuesUpdatedAt: null }, { issueTags: ['color', 'color'], issuesUpdatedAt: null }, { issueTags: [], issuesUpdatedAt: '2026-02-30T00:00:00.000Z' }]) {

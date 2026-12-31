@@ -1,7 +1,7 @@
 import {open,realpath} from 'node:fs/promises';
 import {dirname,isAbsolute,relative,resolve,sep} from 'node:path';
 import {loadAlbum,validId} from './manifest.mjs';
-import {readReceiptById} from './review-store.mjs';
+import {feedbackFields,readReceiptById} from './review-store.mjs';
 import {createHash} from 'node:crypto';
 
 const requireValue=(condition,message)=>{if(!condition)throw new Error(message);};
@@ -53,7 +53,7 @@ export async function loadReviewContext({contextPath,manifestPath,album,reviewsD
     const row=receipt.photos.find(p=>p.id===entry.photoId);
     historical.set(entry.photoId,{photoId:entry.photoId,revision:previous.revision,manifestDigest:previous.manifestDigest,
       submissionId:receipt.submissionId,submittedAt:receipt.submittedAt,
-      feedback:{localVerdict:row.localVerdict,note:row.note,...(Object.hasOwn(row,'issueTags')?{issueTags:row.issueTags.slice()}: {})}});
+      feedback:feedbackFields(row)});
   }
   const results=context.results ?? [],seen=new Set();
   requireValue(Array.isArray(results) && results.length<=album.photos.length,'Invalid revision result list');

@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {fixture,submission,png} from './fixtures.mjs';
 import {loadAlbum} from '../src/manifest.mjs';
 import {loadReviewContext} from '../src/review-context.mjs';
-import {saveReceipt,readFeedback} from '../src/review-store.mjs';
+import {saveReceipt,readFeedback,readReceiptById} from '../src/review-store.mjs';
 import {createAlbumServer} from '../src/server.mjs';
 import {draftKey,makeLocalState} from '../web/model.mjs';
 import {generateRereviewDemo} from '../scripts/demo.mjs';
@@ -71,10 +71,11 @@ for(const narrow of [false,true])test(`generated rereview demo preserves real ne
   }finally{await browserContext.close();}
 });
 
-async function addSecondCurrentPhoto({currentFirst=false}={}) {
+async function addSecondCurrentPhoto({currentFirst=false,annotations}={}) {
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
   const old=await loadAlbum(f.manifest),previous=submission(old.album,'second-photo-feedback');
   previous.photos[1].localVerdict='rework';previous.photos[1].note='第二张：保留构图，只去背景纹理。';
+  if(annotations)Object.assign(previous.photos[1],{annotations,annotationsUpdatedAt:'2026-07-15T00:00:00.000Z'});
   await saveReceipt(old.album,previous,f.reviews);
   const manifestPath=join(f.dir,'next.json'),next=JSON.parse(await readFile(manifestPath,'utf8'));
   next.photos.push({id:'second-new-photo',file:'second-new.png',title:'Second current image',comparisons:{previous:'photo-2',reference:'photo-3'}});
@@ -90,6 +91,43 @@ async function addSecondCurrentPhoto({currentFirst=false}={}) {
   server=createAlbumServer({...loaded,reviewsDirectory:f.reviews,reviewContext:context});
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});base=`http://127.0.0.1:${server.address().port}`;
 }
+
+test('上一版的圈选只读，切回和提交本轮均不继承或改写历史圈选',async({page})=>{
+  const note='只修左上角的亮斑。';
+  await addSecondCurrentPhoto({annotations:[{box:[.2,.25,.5,.6],note}]});
+  const old=await loadAlbum(f.manifest);
+  const readPrevious=()=>readReceiptById(old.album,f.reviews,'second-photo-feedback');
+  const before=await readPrevious();
+  await page.goto(base);
+  await page.locator('#filmstrip [data-photo-id="second-new-photo"]').click();
+  const rings=page.locator('#currentViewport .annotation-ring'),list=page.locator('#annotationList');
+  const button=page.locator('#annotateButton');
+  const checkCurrent=async()=>{
+    await expect(page.locator('#photoCode')).toHaveText('second-new-photo');
+    await expect(button).toBeEnabled();
+    await expect(rings).toHaveCount(0);
+    await expect(list).not.toContainText(note);
+    await expect(list.locator('textarea')).toHaveCount(0);
+  };
+  await checkCurrent();
+  await page.locator('#note').fill('本轮保留现状');
+  await page.locator('#viewPrevious').click();
+  await expect(page.locator('#photoCode')).toHaveText('photo-2');
+  await expect(rings).toHaveCount(1);
+  await expect(rings).toBeVisible();
+  await expect(list).toBeVisible();
+  await expect(list).toContainText(note);
+  await expect(list.locator('textarea:read-write, input:read-write, [contenteditable="true"]')).toHaveCount(0);
+  await expect(button).toBeDisabled();
+  await page.locator('#returnCurrent').click();
+  await checkCurrent();
+  await expect(page.locator('#note')).toHaveValue('本轮保留现状');
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#submissionStatus')).toContainText('已提交');
+  const {receipt}=await readFeedback(loaded.album,f.reviews);
+  for(const row of receipt.photos)expect(row.annotations??[]).toEqual([]);
+  expect(await readPrevious()).toEqual(before);
+});
 
 test('return from previous feedback resumes the exact current image and comparison, without misattributing notes',async({page})=>{
   await addSecondCurrentPhoto();await page.goto(base);

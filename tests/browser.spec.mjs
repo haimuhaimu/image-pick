@@ -55,6 +55,150 @@ test.afterEach(async()=>{
   if (directory) await rm(directory,{recursive:true,force:true});
 });
 
+async function circleArea(page,box) {
+  const tool=page.locator('#annotateButton');
+  await expect(tool).toBeEnabled();
+  await tool.click();
+  const rect=await page.locator('#currentImage').boundingBox();
+  const [left,top,right,bottom]=box;
+  await page.mouse.move(rect.x+rect.width*left,rect.y+rect.height*top);
+  await page.mouse.down();
+  await page.mouse.move(rect.x+rect.width*right,rect.y+rect.height*bottom,{steps:5});
+  await page.mouse.up();
+}
+
+test('圈选 keeps each comment on its own pixels, photo and exact submitted version',async({page,request})=>{
+  await ready(page);
+  const image=page.locator('#currentImage'), rings=page.locator('#currentViewport .annotation-ring');
+  const notes=page.locator('#annotationList textarea');
+  await page.locator('#note').fill('整图意见');
+  await page.locator('#zoomIn').click();
+  await circleArea(page,[.65,.53,.31,.23]);
+  await expect(notes.first()).toBeFocused();
+  await page.keyboard.type('Detail 1');
+  await circleArea(page,[.66,.65,.80,.82]);
+  await expect(notes).toHaveCount(2);
+  await notes.last().fill('第二处 <em>不要渲染</em>');
+  const draft=(await exported(page)).photos[0];
+  expect(draft.localVerdict).toBeNull();
+  expect(draft.note).toBe('整图意见');
+  expect(draft.annotations.map(mark=>mark.note)).toEqual(['Detail 1','第二处 <em>不要渲染</em>']);
+  [.31,.23,.65,.53].forEach((v,i)=>expect(draft.annotations[0].box[i]).toBeCloseTo(v,2));
+  await page.locator('#nextButton').click();
+  await expect(rings).toHaveCount(0);
+  await page.locator('#previousButton').click();
+  await page.locator('#compareButton').click();
+  await expect(page.locator('#referenceViewport .annotation-ring')).toHaveCount(0);
+  await expect(rings).toHaveCount(2);
+  const displayed=await image.boundingBox(), ring=await rings.first().boundingBox();
+  expect((ring.x-displayed.x)/displayed.width).toBeCloseTo(.31,2);
+  expect((ring.y-displayed.y)/displayed.height).toBeCloseTo(.23,2);
+  expect(ring.width/displayed.width).toBeCloseTo(.34,2);
+  expect(ring.height/displayed.height).toBeCloseTo(.30,2);
+  await page.locator('[data-verdict=rework]').click();
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#handoffButton')).toBeEnabled();
+  const saved=await receipt(request);
+  expect(saved.photos[0].annotations).toEqual(draft.annotations);
+  expect(saved.photos[1]).not.toHaveProperty('annotations');
+  await page.reload();
+  await expect(notes.first()).toHaveValue('Detail 1');
+  await notes.first().fill('新意见');
+  await expect(page.locator('#handoffButton')).toBeDisabled();
+  await page.getByRole('button',{name:'删除标注 1'}).click();
+  await expect(notes).toHaveCount(1);
+  await expect(notes.first()).toHaveValue('第二处 <em>不要渲染</em>');
+  await page.reload();
+  await expect(rings).toHaveCount(1);
+  expect(await receipt(request)).toEqual(saved);
+});
+
+test('圈选 one-finger touch draws instead of swiping, and rotation keeps the active mark in view',async({browser})=>{
+  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,colorScheme:'dark'});
+  try {
+    const page=await ctx.newPage();
+    await ready(page);
+    const image=page.locator('#currentImage');
+    const first=await image.getAttribute('data-photo-id');
+    await page.locator('#annotateButton').tap();
+    const rect=await image.boundingBox();
+    const session=await ctx.newCDPSession(page);
+    const touch=(type,...points)=>session.send('Input.dispatchTouchEvent',{type,
+      touchPoints:points.map(([x,y],i)=>({x:rect.x+x*rect.width,y:rect.y+y*rect.height,id:i+1}))});
+    await touch('touchStart',[.8,.38]);
+    await touch('touchMove',[.5,.4]);
+    await touch('touchMove',[.2,.44]);
+    await touch('touchEnd');
+    await expect(image).toHaveAttribute('data-photo-id',first);
+    const input=page.locator('#annotationList textarea');
+    await expect(input).toBeFocused();
+    await input.fill('只改这里');
+    await page.setViewportSize({width:844,height:390});
+    await expect(input).toBeInViewport({ratio:.95,timeout:1500});
+    await expect(input).toBeFocused();
+    await expect(page.locator('.annotation-ring')).toBeInViewport({ratio:.95});
+    await expect(input).toHaveValue('只改这里');
+    await page.locator('#nextButton').tap();
+    await expect(image).not.toHaveAttribute('data-photo-id',first);
+    await expect(input).toHaveCount(0);
+  } finally {await ctx.close();}
+});
+
+test('圈选 tap near an image corner includes the requested pixel in the saved ellipse',async({page})=>{
+  await ready(page);
+  await page.locator('#annotateButton').click();
+  const r=await page.locator('#currentImage').boundingBox();
+  await page.mouse.click(r.x+3,r.y+3);
+  const [l,t,right,b]=(await exported(page)).photos[0].annotations[0].box;
+  const dx=(2*3/r.width-l-right)/(right-l), dy=(2*3/r.height-t-b)/(b-t);
+  expect(dx*dx+dy*dy).toBeLessThanOrEqual(1);
+});
+
+test('an older server cannot consume an annotated submission ID before a safe retry',async({page,request})=>{
+  await ready(page);
+  await circleArea(page,[.4,.3,.6,.5]);
+  const input=page.locator('#annotationList textarea');
+  await input.fill('original fix');
+  // Simulate a server restart on the same port with the old bootstrap format.
+  await page.route('**/api/album',async route=>{
+    const response=await route.fetch();
+    const {album,token,receipt}=await response.json();
+    await route.fulfill({response,json:{album,token,receipt}});
+  },{times:1});
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#submitButton')).toBeEnabled();
+  expect(await receipt(request)).toBeNull();
+  await expect(page.locator('#submissionStatus')).toContainText('局部标注');
+  await input.fill('later draft');
+  await page.reload();
+  await expect(page.locator('#submitButton')).toHaveText('重试提交');
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#submitButton')).toHaveText('提交评价');
+  expect((await receipt(request)).photos[0].annotations[0].note).toBe('original fix');
+  await expect(input).toHaveValue('later draft');
+});
+
+test('圈选 cancellation, letterbox and a mid-drag photo switch do not create marks',async({page})=>{
+  await ready(page);
+  const tool=page.locator('#annotateButton');
+  await expect(tool).toBeEnabled();
+  await tool.click();
+  const rect=await page.locator('#currentImage').boundingBox();
+  const x=rect.x+45,y=rect.y+65;
+  async function drag(from){
+    await page.mouse.move(from,y);
+    await page.mouse.down();
+    await page.mouse.move(x+80,y+86);
+  }
+  await drag(rect.x-20);await page.mouse.up();
+  await drag(x);await page.keyboard.press('Escape');await page.mouse.up();
+  await expect(tool).toHaveAttribute('aria-pressed','false');
+  await tool.click();
+  await drag(x);await page.keyboard.press('ArrowRight');await page.mouse.up();
+  await expect(page.locator('#photoCode')).toHaveText('arch');
+  expect((await exported(page)).photos.every(row=>!row.annotations)).toBe(true);
+});
+
 test('old-page downloads refuse a replacement snapshot without losing the draft or receipt',async({page,request},testInfo)=>{
   await ready(page);
   const oldAlbum=loaded.album,photo=oldAlbum.photos[0];
