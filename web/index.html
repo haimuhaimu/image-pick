@@ -46,6 +46,7 @@
               <figcaption id="referenceCaption">参照</figcaption>
               <div class="image-viewport" id="referenceViewport" tabindex="0" aria-label="参照图片，可缩放和拖动">
                 <img id="referenceImage" alt="" draggable="false">
+                <div id="previousRegion" class="annotation-layer" aria-hidden="true" hidden></div>
                 <div class="image-message" role="status"></div>
               </div>
             </figure>
@@ -56,6 +57,10 @@
                 <div class="image-message" role="status">正在打开原图…</div>
               </div>
             </figure>
+          </div>
+          <div id="regionReview" role="group" aria-label="逐处对照上一版" hidden>
+            <div class="region-choices"><strong>上版标注</strong><div id="regionButtons"></div></div>
+            <p id="regionNote" aria-live="polite"></p>
           </div>
           <div id="emptyState" class="empty-state" hidden><h2>没有符合筛选的图片</h2><p>可以更换分组或标记条件。</p><button id="clearFilters">查看全部图片</button></div>
           <div id="fatalError" class="empty-state" role="alert" hidden><h2>相册暂时无法打开</h2><p id="fatalText"></p><button id="retryButton">重新连接</button></div>
