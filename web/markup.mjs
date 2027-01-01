@@ -86,14 +86,18 @@ export function createMarkup({viewport,image,edit,notify,reveal}) {
     position();
   }
 
-  function select(index,fromImage=false) {
+  function select(index,source='list') {
     if(drawing!==null) mode(null);
     showMarks(true);
     const row=list.children[index];
-    if(!fromImage)revealIfClipped(index);
-    const input=row.querySelector('textarea');
-    if(input) input.focus({preventScroll:true});
+    if(source!=='draw')revealIfClipped(index);
+    // Carrying a mark is a review action, not a request to open a touch keyboard.
+    const control=row.querySelector(source==='carry'?'button':'textarea');
+    control?.focus({preventScroll:true});
     row.scrollIntoView({block:'nearest'});
+    if(source==='carry' && index===marks.length-1 && !$('annotationHint').hidden) {
+      $('annotationHint').scrollIntoView({block:'nearest'});
+    }
     highlight(index);
   }
 
@@ -136,7 +140,7 @@ export function createMarkup({viewport,image,edit,notify,reveal}) {
     remove.setAttribute('aria-label','删除标注 '+(index+1));
     remove.onclick=()=>{
       mode(null);
-      edit({annotations:marks.filter((_,i)=>i!==index)});
+      edit({annotations:marks.filter((_,i)=>i!==index)},{removed:index});
       toggle.focus({preventScroll:true});
     };
     header.append(count,redraw,remove);
@@ -251,13 +255,13 @@ export function createMarkup({viewport,image,edit,notify,reveal}) {
     annotations[index]={box:[x1,y1,x2,y2].map(n=>Number(n.toFixed(6))),note:marks[index]?.note??''};
     mode(null);
     edit({annotations});
-    if(list.children[index])select(index,true);
+    if(list.children[index])select(index,'draw');
   }
 
   toggle.onclick=()=>mode(drawing===null?-1:null);
   $('toggleMarks').onclick=()=>{mode(null);showMarks(hidden);};
   $('markRework').onclick=()=>edit({localVerdict:'rework'});
-  return {position,render,start,move,finish,cancelDrag,
+  return {position,render,start,move,finish,cancelDrag,select,
     get active(){return drawing!==null;},
     cancel:()=>mode(null),
   };

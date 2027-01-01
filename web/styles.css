@@ -80,9 +80,16 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
 #regionButtons button[aria-pressed=true] { color:white; background:#b63314; border-color:transparent; }
 #regionNote { flex:1 1 130px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; max-height:3em; overflow-y:auto; }
 #regionReview:not(:has([aria-pressed=true])) #regionNote { font-size:12px; color:var(--muted); }
+#carryRegion { margin-left:auto; font-size:12px; font-weight:600; color:var(--selected-text); background:var(--selected-bg); }
+#carryRegion:hover { border-color:var(--accent); }
+#handoffRegions { margin-bottom:14px; background:var(--panel); padding:12px 14px; border-radius:8px; font-size:13px; }
+#handoffRegions h3 { font-size:13px; margin:0 0 6px; }
+#handoffRegions ul { list-style:none; margin:0; padding:0; max-height:20dvh; overflow:auto; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
+#handoffRegions li+li { margin-top:6px; }
 @media(max-width:767px) {
   #regionReview { padding:6px 9px; }
-  #regionReview:has([aria-pressed=true]) #regionNote { flex-basis:100%; }
+  #regionReview:has([aria-pressed=true]) #regionNote { flex-basis:100%; order:1; }
+  #carryRegion { padding-inline:9px; }
   #regionButtons { gap:3px; }
   #regionButtons button { min-width:36px; min-height:36px; }
 }
@@ -95,6 +102,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
 }
 .annotation-pin:hover:not(:disabled),.active .annotation-pin { background:#932709; }
 #annotationPanel { margin-bottom:18px; }
+#carryHint { margin:0 0 6px; font-size:12px; line-height:1.5; color:var(--muted); }
 .annotation-heading,.annotation-row>div,#annotationHint { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .annotation-heading h3 { color:var(--ink); font-size:14px; font-weight:600; margin:0; }
 #annotationCount,.annotation-row span { font-size:11px; font-weight:400; color:var(--muted); font-variant-numeric:tabular-nums; }

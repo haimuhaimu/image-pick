@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {fixture,submission,png} from './fixtures.mjs';
 import {loadAlbum} from '../src/manifest.mjs';
 import {loadReviewContext} from '../src/review-context.mjs';
+import {readHandoff} from '../src/handoff.mjs';
 import {saveReceipt,readFeedback,readReceiptById} from '../src/review-store.mjs';
 import {createAlbumServer} from '../src/server.mjs';
 import {draftKey,makeLocalState} from '../web/model.mjs';
@@ -130,6 +131,7 @@ test('inspect each earlier repair in read-only history without replacing the cur
   await expect(inspect).toBeVisible();
   await inspect.click();
   await expect(page.locator('#regionNote')).toHaveText('first round');
+  await expect(page.getByRole('button',{name:'这处还要改'})).toHaveCount(0);
   await expect(page.locator('#referenceImage')).toHaveAttribute('data-photo-id','photo-2');
   await expect(page.locator('#previousRegion .annotation-ring')).toBeInViewport();
   await expect(page.locator('#annotationList')).toContainText('second round');
@@ -213,6 +215,136 @@ test('redrawing across different aspect ratios keeps the marked area visible in 
   expect(ref.x+ref.width*.9).toBeLessThanOrEqual(pane.x+pane.width+1);
   expect(ref.y+ref.height*.8).toBeGreaterThanOrEqual(pane.y-1);
   expect(ref.y+ref.height*.85).toBeLessThanOrEqual(pane.y+pane.height+1);
+});
+
+test('carry just one unresolved region into a new, independently editable handoff',async({page})=>{
+  const fixed={box:[.1,.1,.3,.3],note:'fixed detail'};
+  const pending={box:[.6,.6,.8,.8],note:'reduce glare'};
+  await addSecondCurrentPhoto({annotations:[fixed,pending]});
+  const old=(await loadAlbum(f.manifest)).album;
+  const original=await readReceiptById(old,f.reviews,'second-photo-feedback');
+  await page.goto(base);
+  await page.locator('#filmstrip [data-photo-id="second-new-photo"]').click();
+  const inspect=i=>page.getByRole('button',{name:'对照上版标注 '+i});
+  await inspect(1).click();
+  await inspect(2).click();
+  const add=page.getByRole('button',{name:'这处还要改'});
+  await expect(add).toBeVisible();
+  await add.click();
+  const notes=page.locator('#annotationList textarea');
+  await expect(notes).toHaveCount(1);
+  await expect(notes).toHaveValue(pending.note);
+  await expect(page.locator('[data-verdict="rework"]')).toHaveAttribute('aria-pressed','false');
+  await notes.fill('only soften the right edge');
+  await page.reload();
+  await page.locator('#filmstrip [data-photo-id="second-new-photo"]').click();
+  await inspect(2).click();
+  await expect(page.locator('#regionNote')).toHaveText(pending.note);
+  await page.getByRole('button',{name:'查看本轮标注 1'}).click();
+  await expect(notes).toHaveCount(1);
+  await expect(notes).toHaveValue('only soften the right edge');
+  await page.locator('#markRework').click();
+  await page.locator('#submitButton').click();
+  await page.locator('#handoffButton').click();
+  await expect(page.locator('#handoffDialog')).toContainText('only soften the right edge');
+  await expect(page.locator('#handoffDialog')).not.toContainText(fixed.note);
+  await expect(page.locator('#handoffText')).not.toHaveValue(/only soften/);
+  const {album}=await loadAlbum(join(f.dir,'next.json'));
+  const {receipt}=await readFeedback(album,f.reviews);
+  const handoff=await readHandoff(album,f.reviews,receipt.submissionId,album.manifestDigest);
+  expect(handoff.targets.map(t=>t.id)).toEqual(['second-new-photo']);
+  expect(handoff.targets[0].feedback).toEqual({localVerdict:'rework',note:'',
+    annotations:[{box:pending.box,note:'only soften the right edge'}]});
+  expect(await readReceiptById(old,f.reviews,'second-photo-feedback')).toEqual(original);
+});
+
+test('a redrawn region still belongs to its source after reload, even when two old boxes coincide',async({page})=>{
+  const box=[.35,.35,.65,.65];
+  await addSecondCurrentPhoto({annotations:[{box,note:'edge'},{box,note:'texture'}]});
+  await page.goto(base);
+  const open=()=>page.locator('#filmstrip [data-photo-id="second-new-photo"]').click();
+  await open();
+  const inspect=i=>page.getByRole('button',{name:'对照上版标注 '+i}).click();
+  const add=page.getByRole('button',{name:'这处还要改'});
+  await inspect(1);
+  await add.click();
+  await inspect(2);
+  await expect(add).toBeVisible();
+  await add.click();
+  await page.getByRole('button',{name:'删除标注 1'}).click();
+  const note=page.locator('#annotationList textarea');
+  await expect(note).toHaveValue('texture');
+  await note.fill('narrower area');
+  await page.getByRole('button',{name:'重画标注 1'}).click();
+  await page.locator('#currentViewport').click();
+  await page.reload();
+  await open();
+  await inspect(2);
+  await expect(add).toHaveCount(0);
+  await page.getByRole('button',{name:'查看本轮标注 1'}).click();
+  await expect(note).toHaveValue('narrower area');
+  await page.locator('#markRework').click();
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#handoffButton')).toBeEnabled();
+  const {receipt}=await readFeedback(loaded.album,f.reviews);
+  const result=await readHandoff(loaded.album,f.reviews,receipt.submissionId,loaded.album.manifestDigest);
+  const marks=result.targets[0].feedback.annotations;
+  expect(marks).toHaveLength(1);
+  expect(marks[0].box).not.toEqual(box);
+  expect(marks[0].note).toBe('narrower area');
+});
+
+test('touch review keeps the copied note and rework action readable together',async({browser})=>{
+  await addSecondCurrentPhoto({annotations:[{box:[.3,.3,.5,.5],note:'adjust the edge'}]});
+  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  try {
+    const page=await ctx.newPage();
+    await page.goto(base);
+    await page.locator('#filmstrip [data-photo-id="second-new-photo"]').tap();
+    await page.getByRole('button',{name:'对照上版标注 1'}).tap();
+    await page.getByRole('button',{name:'这处还要改'}).tap();
+    const note=page.locator('#annotationList textarea');
+    await expect(note).not.toBeFocused({timeout:500});
+    await expect(note).toBeInViewport({ratio:.95});
+    await expect(page.locator('#markRework')).toBeInViewport({ratio:.95});
+    await expect(page.locator('#currentViewport .annotation-ring')).toBeInViewport();
+    await expect(page.locator('#toast')).toBeHidden({timeout:500});
+  }finally{await ctx.close();}
+});
+
+test('touch carry-over respects existing work, the six-mark limit and removal',async({browser})=>{
+  const mark={box:[.6,.6,.8,.8],note:''};
+  await addSecondCurrentPhoto({annotations:[mark]});
+  const ctx=await browser.newContext({viewport:{width:375,height:760},isMobile:true,hasTouch:true});
+  try {
+    const page=await ctx.newPage();
+    await page.goto(base);
+    await page.locator('#filmstrip [data-photo-id="second-new-photo"]').tap();
+    await page.locator('[data-verdict="selected"]').tap();
+    await page.locator('#note').fill('current feedback');
+    for(let i=0;i<6;i++) {
+      await page.locator('#annotateButton').tap();
+      await page.locator('#currentViewport').tap();
+    }
+    const notes=page.locator('#annotationList textarea');
+    await notes.first().fill('keep');
+    await page.getByRole('button',{name:'对照上版标注 1'}).tap();
+    const add=page.getByRole('button',{name:'这处还要改'});
+    await expect(add).toBeVisible();
+    await add.tap();
+    await expect(page.locator('#toast')).toContainText('6');
+    await expect(notes).toHaveCount(6);
+    await page.getByRole('button',{name:'删除标注 6'}).tap();
+    await add.tap();
+    await expect(notes).toHaveCount(6);
+    await expect(notes.last()).toHaveValue('');
+    await expect(notes.first()).toHaveValue('keep');
+    await expect(page.locator('[data-verdict="selected"]')).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('#note')).toHaveValue('current feedback');
+    await page.getByRole('button',{name:'删除标注 6'}).tap();
+    await expect(add).toBeEnabled();
+    await expect(notes).toHaveCount(5);
+  }finally{await ctx.close();}
 });
 
 test('narrow re-review locates the old mark on both versions without copying it into this draft',async({browser})=>{

@@ -1,4 +1,4 @@
-import { cloneAnnotations } from './annotations.mjs';
+import { cloneAnnotations, MAX_ANNOTATIONS } from './annotations.mjs';
 
 export const verdicts = Object.freeze(['selected','rework','reject']);
 export const issueLabels = Object.freeze({composition:'构图',identity:'形象一致性',color:'颜色',details:'细节',text:'文字',other:'其他'});
@@ -115,8 +115,23 @@ function validatedLocalState(album,saved) {
   return makeLocalState(album,saved.photos,saved.pendingSubmission ?? null);
 }
 
-export function readLocalState(raw,album) {
-  try { return validatedLocalState(album,JSON.parse(raw)); }
+export function readLocalState(raw,album,contextDigest) {
+  try {
+    const saved=JSON.parse(raw);
+    const state=validatedLocalState(album,saved);
+    // Optional UI hints, never part of a photo row or an immutable submission.
+    if(contextDigest && saved.carry?.contextDigest===contextDigest) {
+      state.sources=new Map();
+      for(const row of state.photos) {
+        const indices=saved.carry.byPhoto?.[row.id];
+        if(row.annotations?.length && Array.isArray(indices) && indices.length===row.annotations.length &&
+            indices.every(i=>i===null||(Number.isInteger(i)&&i>=0&&i<MAX_ANNOTATIONS))) {
+          state.sources.set(row.id,indices);
+        }
+      }
+    }
+    return state;
+  }
   catch { return null; }
 }
 
