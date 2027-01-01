@@ -200,13 +200,25 @@ for(const [width,height] of [[844,390],[740,360],[736,414]]) {
       const delivery=await page.evaluateHandle(()=>{
         const events=[];
         for(const type of ['pointerdown','pointercancel','pointerup','click']) {
-          document.addEventListener(type,e=>events.push([type,e.target.id||e.target.nodeName]),{capture:true,passive:true,once:true});
+          document.addEventListener(type,e=>events.push([type,e.target.id||e.target.nodeName,e.isTrusted]),{capture:true,passive:true,once:true});
         }
         return events;
       });
       try {
-        await next.tap({scroll:'none'});
+        // In CI, back-to-back touch events sometimes produced down/up but no click.
+        // Use the drawing session for a single touch spanning a rendered frame.
+        await expect(next).toBeEnabled();
+        const point=await next.evaluate(button=>{
+          const box=button.getBoundingClientRect();
+          const x=box.left+box.width/2,y=box.top+box.height/2;
+          if(!button.contains(document.elementFromPoint(x,y)))throw new Error('Next is obscured');
+          return {x,y,id:1};
+        });
+        await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await touch('touchEnd');
         await expect(image).toHaveAttribute('data-photo-id','arch');
+        expect(await delivery.jsonValue()).toContainEqual(['click','nextButton',true]);
       } catch(error) {
         console.error('Next tap events:',await delivery.jsonValue());
         throw error;
