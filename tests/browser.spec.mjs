@@ -165,36 +165,72 @@ test('圈选 keeps each comment on its own pixels, photo and exact submitted ver
   expect(await receipt(request)).toEqual(saved);
 });
 
-test('圈选 one-finger touch draws instead of swiping, and rotation keeps the active mark in view',async({browser})=>{
-  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,colorScheme:'dark'});
-  try {
-    const page=await ctx.newPage();
-    await ready(page);
-    const image=page.locator('#currentImage');
-    const first=await image.getAttribute('data-photo-id');
-    await page.locator('#annotateButton').tap();
-    const rect=await image.boundingBox();
-    const session=await ctx.newCDPSession(page);
-    const touch=(type,...points)=>session.send('Input.dispatchTouchEvent',{type,
-      touchPoints:points.map(([x,y],i)=>({x:rect.x+x*rect.width,y:rect.y+y*rect.height,id:i+1}))});
-    await touch('touchStart',[.8,.38]);
-    await touch('touchMove',[.5,.4]);
-    await touch('touchMove',[.2,.44]);
-    await touch('touchEnd');
-    await expect(image).toHaveAttribute('data-photo-id',first);
-    const input=page.locator('#annotationList textarea');
-    await expect(input).toBeFocused();
-    await input.fill('只改这里');
-    await page.setViewportSize({width:844,height:390});
-    await expect(input).toBeInViewport({ratio:.95,timeout:1500});
-    await expect(input).toBeFocused();
-    await expect(page.locator('.annotation-ring')).toBeInViewport({ratio:.95});
-    await expect(input).toHaveValue('只改这里');
-    await page.locator('#nextButton').tap();
-    await expect(image).not.toHaveAttribute('data-photo-id',first);
-    await expect(input).toHaveCount(0);
-  } finally {await ctx.close();}
-});
+for(const [width,height] of [[844,390],[740,360],[736,414]]) {
+  test(`圈选 one-finger touch draws instead of swiping; rotate and advance once at ${width}×${height}`,async({browser})=>{
+    const ctx=await browser.newContext({viewport:{width:height,height:width},hasTouch:true,isMobile:true,colorScheme:'dark'});
+    try {
+      const page=await ctx.newPage();
+      await ready(page);
+      const image=page.locator('#currentImage');
+      const first=await image.getAttribute('data-photo-id');
+      await page.locator('#annotateButton').tap();
+      const rect=await image.boundingBox();
+      const session=await ctx.newCDPSession(page);
+      const touch=(type,...points)=>session.send('Input.dispatchTouchEvent',{type,
+        touchPoints:points.map(([x,y],i)=>({x:rect.x+x*rect.width,y:rect.y+y*rect.height,id:i+1}))});
+      await touch('touchStart',[.8,.38]);
+      await touch('touchMove',[.5,.4]);
+      await touch('touchMove',[.2,.44]);
+      await touch('touchEnd');
+      await expect(image).toHaveAttribute('data-photo-id',first);
+      const input=page.locator('#annotationList textarea');
+      await expect(input).toBeFocused();
+      await input.fill('只改这里');
+      await page.setViewportSize({width,height});
+      // Auto-scrolling during tap would hide a control stranded below the fold.
+      const next=page.locator('#nextButton');
+      await expect(next).toBeInViewport({ratio:.99,timeout:1500});
+      await expect(page.locator('#compareButton')).toBeInViewport({ratio:.99,timeout:1500});
+      await expect(input).toBeInViewport({ratio:.95,timeout:1500});
+      await expect(input).toBeFocused();
+      await expect(image).toBeInViewport({ratio:.99});
+      await expect(page.locator('.annotation-ring')).toBeInViewport({ratio:.95});
+      await expect(input).toHaveValue('只改这里');
+      // If the tap times out in CI, distinguish a missed target from a click that did not advance.
+      const delivery=await page.evaluateHandle(()=>{
+        const events=[];
+        for(const type of ['pointerdown','pointercancel','pointerup','click']) {
+          document.addEventListener(type,e=>events.push([type,e.target.id||e.target.nodeName,e.isTrusted]),{capture:true,passive:true,once:true});
+        }
+        return events;
+      });
+      try {
+        // In CI, back-to-back touch events sometimes produced down/up but no click.
+        // Use the drawing session for a single touch spanning a rendered frame.
+        await expect(next).toBeEnabled();
+        const point=await next.evaluate(button=>{
+          const box=button.getBoundingClientRect();
+          const x=box.left+box.width/2,y=box.top+box.height/2;
+          if(!button.contains(document.elementFromPoint(x,y)))throw new Error('Next is obscured');
+          return {x,y,id:1};
+        });
+        await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await touch('touchEnd');
+        await expect(image).toHaveAttribute('data-photo-id','arch');
+        expect(await delivery.jsonValue()).toContainEqual(['click','nextButton',true]);
+      } catch(error) {
+        console.error('Next tap events:',await delivery.jsonValue());
+        throw error;
+      }
+      await expect(image).toBeInViewport({ratio:.99});
+      await expect(input).toHaveCount(0);
+      await page.locator('#previousButton').tap({scroll:'none'});
+      await expect(image).toHaveAttribute('data-photo-id',first);
+      await expect(input).toHaveValue('只改这里');
+    } finally {await ctx.close();}
+  });
+}
 
 test('圈选 tap near an image corner includes the requested pixel in the saved ellipse',async({page})=>{
   await ready(page);

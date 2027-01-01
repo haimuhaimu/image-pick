@@ -19,7 +19,8 @@ export function createMarkup({viewport,image,edit,notify,reveal}) {
   const layer=document.createElement('div');
   layer.className='annotation-layer';
   image.after(layer);
-  const mobile=matchMedia('(max-width: 767px)');
+  // Match the stacked layout in styles.css; short landscape phones use the sidebar.
+  const mobile=matchMedia('(max-width: 639px), (max-width: 767px) and (orientation: portrait)');
   function placePanel() {
     // Reparenting the panel on rotation otherwise blurs the editor and
     // leaves it below the fold in the independently scrolling sidebar.
@@ -29,6 +30,9 @@ export function createMarkup({viewport,image,edit,notify,reveal}) {
     if(editor) {
       editor.focus({preventScroll:true});
       editor.closest('.annotation-row').scrollIntoView({block:'nearest'});
+      // In the side-by-side layout the editor can be visible while the
+      // bottom navigation is still clipped. Reveal the whole shared row.
+      if(!mobile.matches)viewport.closest('.viewer').scrollIntoView({block:'nearest'});
     }
   }
   mobile.addEventListener('change',placePanel);
