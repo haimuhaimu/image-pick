@@ -13,7 +13,7 @@ export function alignLayer(layer,image) {
 
 // The overlay lives in the same coordinate system as the decoded <img>.
 // Fit, zoom and pan transform both without re-writing any feedback.
-export function createMarkup({viewport,image,edit,notify,fit}) {
+export function createMarkup({viewport,image,edit,notify,reveal}) {
   const $=id=>document.getElementById(id);
   const toggle=$('annotateButton'), panel=$('annotationPanel'), list=$('annotationList');
   const layer=document.createElement('div');
@@ -62,6 +62,13 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
     drag=null;
   }
 
+  function revealIfClipped(index) {
+    const rect=layer.children[index].getBoundingClientRect(), view=viewport.getBoundingClientRect();
+    if(rect.left<view.left-1||rect.top<view.top-1||rect.right>view.right+1||rect.bottom>view.bottom+1) {
+      reveal(marks[index].box);
+    }
+  }
+
   function mode(index) {
     cancelDrag();
     drawing=index;
@@ -73,6 +80,7 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
     if(index!==null) {
       highlight(index);
       showMarks(true);
+      if(index>=0)revealIfClipped(index);
       viewport.scrollIntoView({block:'nearest'});
     }
     position();
@@ -81,11 +89,8 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
   function select(index,fromImage=false) {
     if(drawing!==null) mode(null);
     showMarks(true);
-    const ring=layer.children[index], row=list.children[index];
-    if(!fromImage) {
-      const rect=ring.getBoundingClientRect(), view=viewport.getBoundingClientRect();
-      if(rect.left<view.left||rect.top<view.top||rect.right>view.right||rect.bottom>view.bottom)fit();
-    }
+    const row=list.children[index];
+    if(!fromImage)revealIfClipped(index);
     const input=row.querySelector('textarea');
     if(input) input.focus({preventScroll:true});
     row.scrollIntoView({block:'nearest'});
@@ -100,7 +105,9 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
     pin.className='annotation-pin';
     pin.setAttribute('aria-label','查看标注 '+(index+1));
     pin.textContent=index+1;
-    pin.onclick=()=>select(index,true);
+    // Keep both panes aligned when keyboard focus reaches an offscreen pin.
+    pin.onfocus=()=>{if(pin.matches(':focus-visible'))revealIfClipped(index);};
+    pin.onclick=()=>select(index);
     ring.append(pin);
     return ring;
   }
@@ -142,6 +149,7 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
       if(drawing!==null) mode(null);
       highlight(index);
       showMarks(true);
+      revealIfClipped(index);
     };
     function updateCount(){count.textContent=input.value.length+' / '+MAX_ANNOTATION_NOTE;}
     updateCount();
@@ -163,9 +171,11 @@ export function createMarkup({viewport,image,edit,notify,fit}) {
     const next=feedback?.annotations??[];
     // Preserve focus, selection and composition while typing. A restored
     // draft, switched photo or changed geometry must refresh the editors.
+    // Textareas display LF even for imported CRLF notes. Compare the displayed
+    // value without normalizing stored feedback or replacing a live editor.
     const refresh=id!==photoId || canEdit!==editable || next.length!==marks.length ||
       next.some((mark,i)=>mark.box.some((v,j)=>v!==marks[i].box[j]) ||
-        mark.note!==(list.children[i].querySelector('textarea')?.value??marks[i].note));
+        (canEdit ? mark.note.replace(/\r\n?/g,'\n')!==list.children[i].querySelector('textarea').value : mark.note!==marks[i].note));
     if(id!==photoId) hidden=false;
     photoId=id;
     editable=canEdit;

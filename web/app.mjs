@@ -16,7 +16,7 @@ const viewports=[
   {element:$('referenceViewport'),image:$('referenceImage'),photo:null},
 ];
 const current=()=>album?.photos.find(photo=>photo.id === currentId);
-const markup=createMarkup({viewport:$('currentViewport'),image:$('currentImage'),edit,notify,fit:()=> $('fitButton').click()});
+const markup=createMarkup({viewport:$('currentViewport'),image:$('currentImage'),edit,notify,reveal:revealMark});
 const currentReview=()=>reviews.find(row=>row.id === currentId);
 const canReview=id=>!reviewContext || reviewContext.currentPhotoIds.includes(id);
 const historical=id=>reviewContext?.history.find(entry=>entry.photoId===id);
@@ -273,7 +273,7 @@ function showHandoff() {
 let previousMarks=null, inspected=null;
 function setInspection(mark) {
   inspected=mark;
-  if(lastCurrentView?.photoId===currentId)lastCurrentView.inspected=mark;
+  if(lastCurrentView?.photoId===currentId)lastCurrentView={...lastCurrentView,inspected:mark};
   for(const [i,button] of [...$('regionButtons').children].entries()) {
     button.setAttribute('aria-pressed',String(previousMarks[i]===mark));
   }
@@ -343,13 +343,24 @@ function displaySize(view) {
     ? {width:image.naturalWidth,height:image.naturalHeight} : photo;
 }
 
-function geometry(view) {
+function revealMark(box) {
+  // Reuse the inspection framing, but move the camera only. This selection
+  // belongs to the displayed image, not to the comparison's previous notes.
+  resetView();
+  const {anchor,baseZoom}=geometry(viewports[0],box);
+  // A shared zoom must fit the region in both images, even across aspect ratios.
+  zoom=Math.min(baseZoom,geometry(viewports[1],box)?.baseZoom??baseZoom);
+  pan=[anchor[0]-.5,anchor[1]-.5];
+  positionPhotos();
+}
+
+function geometry(view,target=inspected?.box) {
   const photo=view.photo;
   if (!photo) return null;
   const {width,height}=displaySize(view);
   const vw=view.element.clientWidth,vh=view.element.clientHeight,fit=Math.min(vw/width,vh/height);
   let baseZoom=1,anchor=[.5,.5];
-  const box=inspected?.box??(faceMode?photo.faceBox:null);
+  const box=target??(faceMode?photo.faceBox:null);
   if (box && fit>0) {
     const [left,top,right,bottom]=box;
     anchor=[(left+right)/2,(top+bottom)/2];
@@ -461,9 +472,11 @@ function renderReview(updateNote=true) {
 function renderContext() {
   const photo=current(),entry=historical(currentId),result=reviewContext?.results.find(item=>item.photoId===currentId);
   $('revisionCard').hidden=!result;
-  renderRegions(result&&canReview(currentId)?historical(result.previousPhotoId).feedback.annotations:null);
+  renderRegions(result?historical(result.previousPhotoId).feedback.annotations:null);
   if(result) {
     const previous=historical(result.previousPhotoId),previousPhoto=album.photos.find(p=>p.id===previous.photoId);
+    $('reviewPrompt').hidden=Boolean(entry);
+    $('revisionTitle').textContent=entry?'返修回看':'返修复评';
     $('previousFeedbackTitle').textContent=`上次意见 · ${previousPhoto.code} · ${labels[previous.feedback.localVerdict]}`;
     const regions=(previous.feedback.annotations??[]).map((mark,i)=>`标注 ${i+1}：${mark.note||'仅圈选'}`);
     $('previousFeedback').textContent=[previous.feedback.note,...regions].filter(Boolean).join('\n')||'当时没有填写文字意见。';
