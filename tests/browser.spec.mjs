@@ -181,6 +181,9 @@ for(const [width,height] of [[844,390],[740,360],[736,414]]) {
       await touch('touchStart',[.8,.38]);
       await touch('touchMove',[.5,.4]);
       await touch('touchMove',[.2,.44]);
+      // Finish the stroke at rest, not with a fling that can consume the next tap.
+      // Hold before lifting, past Chromium's 80 ms kAssumePointerUpStoppedTimeMs.
+      await page.waitForTimeout(100);
       await touch('touchEnd');
       await expect(image).toHaveAttribute('data-photo-id',first);
       const input=page.locator('#annotationList textarea');
