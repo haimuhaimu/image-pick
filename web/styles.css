@@ -35,7 +35,12 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
 .album.focus{grid-template-rows:minmax(0,1fr);min-height:100dvh}.album.focus .topbar,.album.focus .submission-bar,.album.focus .review-panel,.album.focus .film-section{display:none}.album.focus .workspace{grid-template-columns:minmax(0,1fr)}.album.focus .stage-area{margin:0 12px}.album.focus .viewer-toolbar{padding:0 16px}.album.focus .focus-toggle{display:block}
 @media(min-width:1600px){.workspace{grid-template-columns:minmax(0,1fr) 320px}.review-panel{padding:28px}}
 @media(max-width:1023px){.workspace{grid-template-columns:minmax(0,1fr) 250px}.review-panel{padding:20px 16px}.viewer-toolbar{padding:0 12px;gap:4px}.stage-area{margin:0 12px}.view-modes button{padding:5px 10px}.zoom-controls button{padding:5px 7px}.toolbar-divider{margin:0 4px}.focus-toggle{display:none}.identity>span{display:none}.topbar{padding:0 16px}}
-@media(max-width:767px){
+/* Keep the image tools and navigation on screen together when the
+   annotation editor moves into the sidebar on a short landscape phone. */
+@media(min-width:640px) and (max-width:1023px) and (max-height:480px) {
+  .album:not(.focus) { height:auto; min-height:0; grid-template-rows:64px auto 100dvh 154px; }
+}
+@media(max-width:639px), (max-width:767px) and (orientation:portrait){
   .album{height:auto;min-height:100dvh;display:flex;flex-direction:column}.topbar{padding:12px 12px 10px;gap:10px;flex-wrap:wrap;flex-shrink:0}.identity{width:100%;gap:15px}.identity>span{display:block;max-width:none;flex:1}h1{font-size:17px}.top-actions{width:100%;justify-content:space-between;gap:4px}.top-actions button{font-size:12px;padding:6px 10px;min-height:36px}.submission-bar{padding:9px 14px}.submission-bar p{font-size:11px}
   .workspace{display:contents}.viewer{order:1;grid-template-rows:50px minmax(0,1fr) 44px;height:calc(100dvh - 300px);min-height:380px}.viewer-toolbar{padding:0 10px}.view-modes button{font-size:12px;padding:5px 9px}.zoom-controls button{font-size:12px;padding:5px 7px}.zoom-controls output{width:27px}.toolbar-divider{margin:0 2px}.stage-area{margin:0 10px}.image-viewport{margin:0 6px 10px}.photo-pane{grid-template-rows:26px minmax(0,1fr)}.photo-panes.compare{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}.viewer:has(.compare){height:calc(130dvh - 240px)}
   .film-section{order:2;padding:0 12px 8px;height:140px;flex-shrink:0}.film-toolbar{height:43px;gap:8px}.group-tabs{gap:0}.group-tabs button{font-size:11px;padding:4px 7px;max-width:130px}.group-tabs span{margin-left:3px}.filter-label{font-size:0;gap:0}.filter-label select{font-size:11px;max-width:105px}.filmstrip{height:88px;gap:7px}.thumb{flex-basis:67px;padding:3px}.thumb img{height:51px;width:54px}
@@ -48,7 +53,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
 .feedback-copy{white-space:pre-wrap;max-height:180px;overflow-y:auto;scrollbar-width:thin}.context-card .muted{font-size:11px;margin-top:6px}.context-link{border-color:var(--line);width:100%;white-space:normal;margin-top:12px;color:var(--accent);background:var(--surface);min-height:40px}.context-card details{margin-top:10px}.context-card summary{cursor:pointer}.context-card details p{white-space:pre-wrap}
 .with-context .photo-heading{margin-bottom:16px}.with-context .photo-heading h2{font-size:18px}.with-context .review-panel{padding:16px}.with-context #revisionCard .feedback-copy{max-height:84px}.with-context #previousIssues:empty{display:none}.feedback-copy:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(min-width:1024px){.with-context .workspace{grid-template-columns:minmax(0,1fr) 380px}}
-@media(max-width:767px){.with-context .viewer:has(.compare){height:calc(100dvh - 300px);min-height:380px}.with-context .photo-panes.compare{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr)}.with-context .review-panel{padding:20px}.with-context #revisionCard .feedback-copy{max-height:120px}}
+@media(max-width:639px), (max-width:767px) and (orientation:portrait){.with-context .viewer:has(.compare){height:calc(100dvh - 300px);min-height:380px}.with-context .photo-panes.compare{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr)}.with-context .review-panel{padding:20px}.with-context #revisionCard .feedback-copy{max-height:120px}}
 @media(max-width:767px){.context-card{font-size:14px;padding:16px}.context-block>strong{font-size:13px}.context-card .muted{font-size:12px}.context-link{min-height:44px}.group-tabs[aria-label="本轮与历史"] button{min-height:40px}.film-toolbar:has(.group-tabs[aria-label="本轮与历史"]){flex-wrap:wrap;height:auto;min-height:46px;padding:3px 0}.film-section:has(.group-tabs[aria-label="本轮与历史"]){height:auto;min-height:140px}.group-tabs[aria-label="本轮与历史"]{overflow:visible;flex-shrink:0}}
 @media(max-width:767px){.submission-bar{align-items:flex-start}.submission-bar>button{font-size:11px;padding:5px 8px}.handoff-actions{align-items:flex-start;flex-direction:column}.issue-tags button{min-height:40px}.view-modes select{font-size:12px}.viewer:has(#comparisonRole:not([hidden])){grid-template-rows:90px minmax(0,1fr) 44px}}
 /* Annotation geometry is relative to the image, never the grey letterbox. */
@@ -121,7 +126,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
   .viewer-footer button { padding:5px 8px; }
   .annotation-row>div { gap:3px; }
 }
-@media(max-width:767px) {
+@media(max-width:639px), (max-width:767px) and (orientation:portrait) {
   #annotationPanel { order:1; margin:0 12px 8px; }
   .annotation-row textarea { font-size:16px; }
   #annotationPanel button { min-height:36px; padding-inline:9px; }
