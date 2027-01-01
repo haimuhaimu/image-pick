@@ -61,6 +61,7 @@
           <div id="regionReview" role="group" aria-label="逐处对照上一版" hidden>
             <div class="region-choices"><strong>上版标注</strong><div id="regionButtons"></div></div>
             <p id="regionNote" aria-live="polite"></p>
+            <button id="carryRegion" type="button" hidden>这处还要改</button>
           </div>
           <div id="emptyState" class="empty-state" hidden><h2>没有符合筛选的图片</h2><p>可以更换分组或标记条件。</p><button id="clearFilters">查看全部图片</button></div>
           <div id="fatalError" class="empty-state" role="alert" hidden><h2>相册暂时无法打开</h2><p id="fatalText"></p><button id="retryButton">重新连接</button></div>
@@ -82,7 +83,7 @@
         <section id="revisionCard" class="context-card" aria-labelledby="revisionTitle" hidden>
           <h3 id="revisionTitle">返修复评</h3>
           <div class="context-block"><strong id="previousFeedbackTitle">上次意见</strong><p id="previousFeedback" class="feedback-copy" tabindex="0" aria-label="上次意见，可滚动查看全文"></p><p id="previousIssues" class="muted"></p></div>
-          <div class="context-block"><strong>这次结果</strong><p id="revisionSummary" class="feedback-copy" tabindex="0"></p><p class="muted">处理说明 ≠ 验收结论。<span id="reviewPrompt">请重新评价；旧意见不带入。</span></p></div>
+          <div class="context-block"><strong>这次结果</strong><p id="revisionSummary" class="feedback-copy" tabindex="0"></p><p class="muted">处理说明 ≠ 验收结论。<span id="reviewPrompt">请重新评价；旧意见不会自动带入。</span></p></div>
           <button id="viewPrevious" class="context-link">查看上一版与评价</button>
         </section>
         <section id="historyCard" class="context-card" aria-labelledby="historyTitle" hidden>
@@ -101,6 +102,7 @@
         </div>
         <section id="annotationPanel" aria-label="局部标注" hidden>
           <div class="annotation-heading"><h3>局部标注 <span id="annotationCount"></span></h3><button id="toggleMarks" type="button">隐藏标记</button></div>
+          <p id="carryHint" class="muted" role="status" hidden></p>
           <div id="annotationList"></div>
           <div id="annotationHint"><span>仅「返修」图交给 AI</span><button id="markRework" type="button">标为返修</button></div>
         </section>
@@ -130,7 +132,12 @@
     </section>
   </div>
   <dialog id="overview" aria-labelledby="overviewTitle"><div class="dialog-header"><div><h2 id="overviewTitle">图片总览</h2><p>选择图片，回到大图查看。</p></div><button id="closeOverview">关闭</button></div><div id="overviewGrid" class="overview-grid"></div></dialog>
-  <dialog id="handoffDialog" aria-labelledby="handoffTitle"><div class="dialog-header"><div><h2 id="handoffTitle">让 AI 接着改这一版</h2><p id="handoffSummary"></p></div><button id="closeHandoff">关闭</button></div><ol class="handoff-steps"><li>复制下方交接信息，发给正在处理这组图的 AI。</li><li>AI 先核对原图指纹和这次回执，只处理明确标为「返修」的图片。</li><li>修改另存新版本，再送回来选。原图和这次评价都保留。</li></ol><label for="handoffText">本次交接信息</label><textarea id="handoffText" readonly rows="7"></textarea><div class="handoff-actions"><button id="copyHandoff" class="primary">复制交接信息</button><p id="copyStatus" role="status">不会自动启动 AI，也不会调用付费接口。</p></div></dialog>
+  <dialog id="handoffDialog" aria-labelledby="handoffTitle"><div class="dialog-header"><div><h2 id="handoffTitle">让 AI 接着改这一版</h2><p id="handoffSummary"></p></div><button id="closeHandoff">关闭</button></div>
+    <section id="handoffRegions" hidden>
+      <h3>本次返修范围</h3>
+      <ul></ul>
+    </section>
+    <ol class="handoff-steps"><li>复制下方交接信息，发给正在处理这组图的 AI。</li><li>AI 先核对原图指纹和这次回执，只处理明确标为「返修」的图片。</li><li>修改另存新版本，再送回来选。原图和这次评价都保留。</li></ol><label for="handoffText">本次交接信息</label><textarea id="handoffText" readonly rows="7"></textarea><div class="handoff-actions"><button id="copyHandoff" class="primary">复制交接信息</button><p id="copyStatus" role="status">不会自动启动 AI，也不会调用付费接口。</p></div></dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript><p>选片台需要 JavaScript 才能查看图片和保存评价。</p></noscript>
 </body>

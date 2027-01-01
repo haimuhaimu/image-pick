@@ -78,6 +78,8 @@ Run `npm run demo:handoff` for a separate synthetic source / previous / referenc
 
 For another review round, an optional `serve --context` sidecar separates current images from read-only history and shows the exact earlier feedback beside a processing summary. The summary is not human acceptance; original images, manifests and receipts stay intact. See [re-review setup](./docs/integrations.md#open-a-re-review-with-history).
 
+To revisit a specific issue, inspect a numbered mark from the previous version and choose **这处还要改** to copy just its position and comment into the current draft. Redraw or edit it as needed. Mark the photo for rework and submit. The handoff preview lists all submitted rework photos and their current annotations, not everything you inspected.
+
 **Try it with a first-time reviewer:** use the [participant task brief](./docs/first-use-trial.md) and separate [observer checklist](./docs/first-use-observer.md) (Chinese, matching the current UI). These are a trial protocol, not evidence of a completed independent-user or live-model test.
 
 The repository includes a reusable [ImagePick Skill](./skills/image-pick/SKILL.md) and a local CLI. A compatible harness needs local command execution, access to the same files, and a browser for the reviewer. ImagePick is not tied to a model SDK or proprietary canvas.

@@ -110,6 +110,10 @@ For a current or historical result with annotated feedback, selecting a previous
 
 Selecting a numbered pin or focusing a mark's comment cancels any unfinished redraw without changing the saved location. If a mark is outside the zoomed view, selecting, editing or redrawing it brings it back into view in both panes. This does not copy feedback or move the mark.
 
+Only on an editable result, **这处还要改** copies the inspected parent's single box and note to a new current annotation. No other feedback or verdict is inferred. Check the position and redraw if needed. The six-mark limit and explicit photo-level rework verdict still apply. The handoff preview lists all submitted rework rows and their current annotations, not just the last region inspected.
+
+The browser draft may remember a source index per carried annotation, bound to its review context digest. Revisiting that source after editing or redrawing selects the existing annotation. These hints are not part of exports, receipts, pending submissions or AI handoffs. Without them, only an unchanged box and note can be matched; check existing marks before carrying again.
+
 In scoped mode, POST `/api/feedback` additionally requires `X-Image-Pick-Context` equal to the public `contextDigest`. The digest binds the displayed context independently of `manifestDigest`; it is not persisted in the receipt. A restarted server with different context rejects a stale page's submission. Reopen the updated viewer without discarding the old draft. Without a sidecar, the original API, digest, receipt and review behavior remain unchanged.
 
 The CLI `feedback` summary still counts the complete album, not only the current scope. The browser does not offer a scoped handoff when an acknowledged same-album receipt contains noncurrent `rework` rows, because the existing CLI handoff is album-wide and does not read a sidecar. Do not reinterpret historical rework as a new edit request or rewrite old receipts to bypass that guard.
