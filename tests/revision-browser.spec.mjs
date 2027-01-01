@@ -71,7 +71,7 @@ for(const narrow of [false,true])test(`generated rereview demo preserves real ne
   }finally{await browserContext.close();}
 });
 
-async function addSecondCurrentPhoto({currentFirst=false,annotations}={}) {
+async function addSecondCurrentPhoto({currentFirst=false,annotations,currentSize=[24,32]}={}) {
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
   const old=await loadAlbum(f.manifest),previous=submission(old.album,'second-photo-feedback');
   previous.photos[1].localVerdict='rework';previous.photos[1].note='第二张：保留构图，只去背景纹理。';
@@ -80,7 +80,7 @@ async function addSecondCurrentPhoto({currentFirst=false,annotations}={}) {
   const manifestPath=join(f.dir,'next.json'),next=JSON.parse(await readFile(manifestPath,'utf8'));
   next.photos.push({id:'second-new-photo',file:'second-new.png',title:'Second current image',comparisons:{previous:'photo-2',reference:'photo-3'}});
   if(currentFirst)next.photos.unshift(next.photos.splice(next.photos.findIndex(photo=>photo.id==='new-photo'),1)[0]);
-  await writeFile(join(f.dir,'second-new.png'),png(24,32,160));
+  await writeFile(join(f.dir,'second-new.png'),png(...currentSize,160));
   await writeFile(manifestPath,JSON.stringify(next));loaded=await loadAlbum(manifestPath);
   const contextPath=join(f.dir,'context.json'),sidecar=JSON.parse(await readFile(contextPath,'utf8'));
   sidecar.manifestDigest=loaded.album.manifestDigest;sidecar.currentPhotoIds.push('second-new-photo');
@@ -91,6 +91,129 @@ async function addSecondCurrentPhoto({currentFirst=false,annotations}={}) {
   server=createAlbumServer({...loaded,reviewsDirectory:f.reviews,reviewContext:context});
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});base=`http://127.0.0.1:${server.address().port}`;
 }
+
+test('inspect each earlier repair in read-only history without replacing the current inspection',async({page})=>{
+  await addSecondCurrentPhoto({annotations:[{box:[.2,.2,.4,.4],note:'first round'}]});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+  const second=loaded.album,request=submission(second,'round-two');
+  Object.assign(request.photos.find(p=>p.id==='second-new-photo'),{
+    localVerdict:'rework',annotations:[{box:[.34,.34,.75,.75],note:'second round'}],annotationsUpdatedAt:null,
+  });
+  const saved=await saveReceipt(second,request,f.reviews);
+  const third=JSON.parse(await readFile(join(f.dir,'next.json'),'utf8'));
+  third.revision='3';
+  third.photos.push({id:'third',file:'third.png',title:'Latest',comparisons:{previous:'second-new-photo'}});
+  await writeFile(join(f.dir,'third.png'),png(24,32,100));
+  const manifestPath=join(f.dir,'third.json'),contextPath=join(f.dir,'context.json');
+  await writeFile(manifestPath,JSON.stringify(third));
+  loaded=await loadAlbum(manifestPath);
+  const sidecar=JSON.parse(await readFile(contextPath,'utf8'));
+  sidecar.manifestDigest=loaded.album.manifestDigest;
+  sidecar.currentPhotoIds=['third'];
+  sidecar.history.push({photoId:'second-new-photo',manifest:'next.json',manifestDigest:second.manifestDigest,submissionId:'round-two'});
+  sidecar.results=sidecar.results.filter(r=>r.photoId==='second-new-photo');
+  sidecar.results.push({photoId:'third',previousPhotoId:'second-new-photo',previousSubmissionId:'round-two',summary:'Third version'});
+  await writeFile(contextPath,JSON.stringify(sidecar));
+  context=await loadReviewContext({contextPath,manifestPath,album:loaded.album,reviewsDirectory:f.reviews});
+  server=createAlbumServer({...loaded,reviewsDirectory:f.reviews,reviewContext:context});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  const inspect=page.getByRole('button',{name:'对照上版标注 1'});
+  await page.locator('#note').fill('my draft');
+  await inspect.click();
+  await expect(page.locator('#regionNote')).toHaveText('second round');
+  const prompt=page.locator('#revisionCard').getByText(/请重新评价/);
+  await expect(prompt).toBeVisible();
+  await page.locator('#viewPrevious').click();
+  await expect(page.locator('#annotateButton')).toBeDisabled();
+  await expect(prompt).toBeHidden();
+  await expect(inspect).toBeVisible();
+  await inspect.click();
+  await expect(page.locator('#regionNote')).toHaveText('first round');
+  await expect(page.locator('#referenceImage')).toHaveAttribute('data-photo-id','photo-2');
+  await expect(page.locator('#previousRegion .annotation-ring')).toBeInViewport();
+  await expect(page.locator('#annotationList')).toContainText('second round');
+  const pin=page.getByRole('button',{name:'查看标注 1'});
+  const ring=page.locator('#currentViewport .annotation-ring');
+  await expect(pin).toBeInViewport();
+  await expect(ring).not.toBeInViewport({ratio:.95});
+  await pin.click();
+  await expect(ring).toBeInViewport({ratio:.95});
+  await inspect.click();
+  await page.locator('#returnCurrent').click();
+  await expect(page.locator('#regionNote')).toHaveText('second round');
+  await expect(prompt).toBeVisible();
+  await expect(page.locator('#note')).toHaveValue('my draft');
+  await page.locator('#submitButton').click();
+  await expect(page.locator('#submissionStatus')).toContainText('已提交');
+  const {receipt}=await readFeedback(loaded.album,f.reviews);
+  for(const row of receipt.photos)expect(row.annotations??[]).toEqual([]);
+  expect(await readReceiptById(second,f.reviews,'round-two')).toEqual(saved);
+});
+
+test('redraw and note editing bring a clipped current mark back from a distant prior inspection',async({page})=>{
+  await addSecondCurrentPhoto({annotations:[
+    {box:[.1,.1,.25,.25],note:'upper left'}, {box:[.7,.7,.85,.85],note:'lower right'},
+  ]});
+  await page.goto(base);
+  await page.locator('#filmstrip [data-photo-id="second-new-photo"]').click();
+  const inspect=i=>page.getByRole('button',{name:'对照上版标注 '+i});
+  await inspect(2).click();
+  await page.locator('#annotateButton').click();
+  await page.locator('#currentViewport').click();
+  const ring=page.locator('#currentViewport .annotation-ring'),input=page.locator('#annotationList textarea');
+  await input.fill('keep my note');
+  for(const control of [page.getByRole('button',{name:'重画标注 1'}),input]) {
+    await inspect(1).click();
+    await expect(ring).not.toBeInViewport();
+    await control.click();
+    await expect(ring).toBeInViewport({ratio:.95});
+    await expect(inspect(1)).toHaveAttribute('aria-pressed','false');
+    await expect(input).toHaveValue('keep my note');
+  }
+  await expect(input).toBeFocused();
+  await expect(page.locator('#annotateButton')).toHaveAttribute('aria-pressed','false');
+  // Tabbing onto the distant pin must not scroll just one of the two panes.
+  await inspect(1).click();
+  await page.keyboard.press('Shift+Tab');
+  const pin=page.getByRole('button',{name:'查看标注 1'});
+  await expect(pin).toBeFocused();
+  await expect(pin).toBeInViewport();
+  // The photos have different aspect ratios; compare the point at the center.
+  const relativeCenter=async id=>{
+    const img=await page.locator('#'+id+'Image').boundingBox();
+    const view=await page.locator('#'+id+'Viewport').boundingBox();
+    return [(view.x+view.width/2-img.x)/img.width,(view.y+view.height/2-img.y)/img.height];
+  };
+  const [x,y]=await relativeCenter('reference'),[currentX,currentY]=await relativeCenter('current');
+  expect(currentX).toBeCloseTo(x,2);
+  expect(currentY).toBeCloseTo(y,2);
+});
+
+test('redrawing across different aspect ratios keeps the marked area visible in both panes',async({page})=>{
+  await addSecondCurrentPhoto({currentSize:[12,120],annotations:[{box:[.3,.1,.5,.15],note:'top'}]});
+  await page.goto(base);
+  await page.locator('#filmstrip [data-photo-id="second-new-photo"]').click();
+  await page.locator('#fitButton').click();
+  await page.locator('#annotateButton').click();
+  const img=await page.locator('#currentImage').boundingBox();
+  await page.mouse.move(img.x+img.width*.1,img.y+img.height*.8);
+  await page.mouse.down();
+  await page.mouse.move(img.x+img.width*.9,img.y+img.height*.85);
+  await page.mouse.up();
+  const ring=page.locator('#currentViewport .annotation-ring');
+  await expect(ring).toBeInViewport();
+  await page.getByRole('button',{name:'对照上版标注 1'}).click();
+  await expect(ring).not.toBeInViewport();
+  await page.getByRole('button',{name:'重画标注 1'}).click();
+  await expect(ring).toBeInViewport({ratio:.95});
+  const ref=await page.locator('#referenceImage').boundingBox();
+  const pane=await page.locator('#referenceViewport').boundingBox();
+  expect(ref.x+ref.width*.1).toBeGreaterThanOrEqual(pane.x-1);
+  expect(ref.x+ref.width*.9).toBeLessThanOrEqual(pane.x+pane.width+1);
+  expect(ref.y+ref.height*.8).toBeGreaterThanOrEqual(pane.y-1);
+  expect(ref.y+ref.height*.85).toBeLessThanOrEqual(pane.y+pane.height+1);
+});
 
 test('narrow re-review locates the old mark on both versions without copying it into this draft',async({browser})=>{
   await addSecondCurrentPhoto({annotations:[

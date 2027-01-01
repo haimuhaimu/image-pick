@@ -67,6 +67,24 @@ async function circleArea(page,box) {
   await page.mouse.up();
 }
 
+test('a multiline imported note cannot blur another annotation or turn typing into verdict shortcuts',async({page})=>{
+  await ready(page);
+  const draft=await exported(page);
+  const first={box:[.1,.2,.3,.4],note:'one\r\ntwo'};
+  Object.assign(draft.photos[0],{annotations:[first,{box:[.6,.6,.8,.8],note:''}],annotationsUpdatedAt:null});
+  await page.getByText('找回导出的反馈',{exact:true}).click();
+  const picker=page.waitForEvent('filechooser');
+  await page.locator('#importButton').click();
+  await (await picker).setFiles({name:'draft.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(draft))});
+  const second=page.getByRole('textbox',{name:'标注 2 的修改意见'});
+  await second.click();
+  await page.keyboard.type('x3');
+  const row=(await exported(page)).photos[0];
+  expect(row.localVerdict).toBeNull();
+  expect(row.annotations[1].note).toBe('x3');
+  expect(row.annotations[0]).toEqual(first);
+});
+
 test('switching to another comment disarms redraw before the next image gesture',async({page})=>{
   await ready(page);
   const notes=page.locator('#annotationList textarea');
